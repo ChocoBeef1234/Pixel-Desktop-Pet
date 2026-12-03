@@ -60,14 +60,35 @@ FIRST_SPAWN_S = (10, 25)    # first monster arrives soon after launch
 SPAWN_RATES = {"Rare": (90, 240), "Normal": (45, 150), "Often": (15, 45)}  # seconds between
 NAP_CHOICES = (0, 1, 3, 5, 10)    # minutes away before it naps; 0 = never
 ACTIVITY = {"Calm": 1.8, "Normal": 1.0, "Playful": 0.5}  # idle-time multiplier
+BREAK_CHOICES = (0, 30, 45, 60, 90)  # minutes of use between break reminders; 0 = off
+PET_HOVER_S = 1.0        # cursor resting on the pet this long counts as petting
+PET_COOLDOWN_S = 10      # between petting rewards (hearts, +1 HP)
+
+# Things the pet says (speech bubbles)
+QUIPS = {
+    "kill": ["Take that!", "Squish!", "Too easy.", "Another one!", "For glory!"],
+    "faint": ["Ugh...", "I'll be back...", "Just resting...", "Owie."],
+    "wake": ["*yawn*", "Huh? I'm up!", "Nice nap.", "Morning!"],
+    "pet": ["Purr...", "Hehe!", "More please!", "<3", "Mrrp!"],
+    "chase": ["I'll get you!", "Mine!", "Come back!"],
+    "break": ["Time for a break! Stretch a bit.", "Rest your eyes for a minute?",
+              "Drink some water!", "Stand up and stretch!"],
+}
+
+
+def greeting(hour):
+    return ("Up late? Don't forget to sleep!" if hour < 5 else "Good morning!" if hour < 12
+            else "Good afternoon!" if hour < 18 else "Good evening!")
 
 # Everything the Settings window can change (saved in settings.json).
 DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
-            "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True}
+            "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
+            "speech": True, "break_reminder": 0}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
-           "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY)}
+           "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
+           "break_reminder": list(BREAK_CHOICES)}
 
 # Slimes fighting back
 INVULN_S = 1.0           # safe time after taking a hit
@@ -109,6 +130,16 @@ def work_area():
 
 class _LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+def cursor_pos():
+    p = _POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
 
 
 def user_idle_seconds():
@@ -243,7 +274,8 @@ def clean_settings(raw):
 
 
 assert clean_settings({"pet_hp": 99, "size": "Giant", "monsters": "yes",
-                       "nap_after_min": True, "x": 1, "kills": 7}) == dict(
+                       "nap_after_min": True, "x": 1, "kills": 7,
+                       "break_reminder": 20}) == dict(
     DEFAULTS, pet_hp=10, kills=7), "clean_settings self-check"
 assert clean_settings(None) == DEFAULTS
 
@@ -333,6 +365,56 @@ class Popup:
         if alpha != self.last_alpha:
             self.win.attributes("-alpha", alpha)
             self.last_alpha = alpha
+
+    def destroy(self):
+        self.gone = True
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+
+
+class Bubble:
+    """Pixel speech bubble that floats above the pet's head for a few seconds."""
+    PAPER, INK = "#f0e8ff", "#1a1020"
+
+    def __init__(self, pet, text, life):
+        self.pet, self.life, self.t, self.gone = pet, life, 0.0, False
+        self.win = tk.Toplevel(pet.root)
+        make_overlay(self.win)
+        c = tk.Canvas(self.win, bg=KEY, highlightthickness=0, bd=0)
+        c.pack()
+        font = (pet.pixel_font, -16) if pet.pixel_font else ("Consolas", -13, "bold")
+        tid = c.create_text(8, 7, text=text, anchor="nw", font=font, fill=self.INK,
+                            width=220, justify="center")
+        _, _, x1, y1 = c.bbox(tid)
+        w, h = x1 + 8, y1 + 7
+        cx = w // 2
+        for x0, y0, x1, y1, col in ((2, 0, w - 2, h, self.INK), (0, 2, w, h - 2, self.INK),
+                                    (2, 2, w - 2, h - 2, self.PAPER),       # notched box
+                                    (cx - 5, h - 2, cx + 5, h + 3, self.INK),  # tail
+                                    (cx - 3, h - 2, cx + 3, h + 1, self.PAPER),
+                                    (cx - 2, h + 3, cx + 2, h + 6, self.INK)):
+            c.create_rectangle(x0, y0, x1, y1, fill=col, width=0)
+        c.tag_raise(tid)
+        self.w, self.h = w, h + 6
+        c.config(width=self.w, height=self.h)
+        self.last_geom = None
+        self.update(0)
+
+    def update(self, dt):
+        self.t += dt
+        if self.t >= self.life:
+            self.destroy()
+            return
+        p = self.pet
+        left, _, right, _ = work_area()
+        x = min(max(p.x - self.w / 2, left), right - self.w)
+        y = p.feet_y - p.idle_h - 6 * p.u - self.h
+        geom = "%dx%d+%d+%d" % (self.w, self.h, int(x), int(y))
+        if geom != self.last_geom:
+            self.win.geometry(geom)
+            self.last_geom = geom
 
     def destroy(self):
         self.gone = True
@@ -640,6 +722,12 @@ class DesktopPet:
 
         self.monsters = []
         self.popups = []
+        from settings_window import pixel_font_family
+        self.pixel_font = pixel_font_family()
+        self.bubble = None
+        self.hover_t = 0.0
+        self.pet_ready_at = 0.0
+        self.active_s = 0.0
         self.hit_done = True
         self.spawn_timer = random.uniform(*FIRST_SPAWN_S)
         self.startup_on = tk.BooleanVar(value=startup_enabled())
@@ -664,6 +752,7 @@ class DesktopPet:
 
         self.enter_idle()
         self.root.after(TICK_MS, self.tick)
+        self.root.after(1200, lambda: self.say(greeting(time.localtime().tm_hour)))
 
     # ---- characters ------------------------------------------------------ #
     def load_initial_character(self, wanted):
@@ -787,6 +876,8 @@ class DesktopPet:
         if hide == self.hidden:
             return
         self.hidden = hide
+        if self.bubble:
+            self.bubble.destroy()
         for w in [self.root] + [m.win for m in self.monsters] + [p.win for p in self.popups]:
             try:
                 w.withdraw() if hide else w.deiconify()
@@ -940,9 +1031,52 @@ class DesktopPet:
             self.popups.pop(0).destroy()
         self.popups.append(Popup(self, x, y, text, color, size, rise))
 
+    def say(self, text, life=3.5, force=False):
+        """Speech bubble above the pet (force: show even with speech turned off)."""
+        if self.hidden or not (force or self.v["speech"].get()):
+            return
+        if text in QUIPS:
+            text = random.choice(QUIPS[text])
+        if self.bubble:
+            self.bubble.destroy()
+        self.bubble = Bubble(self, text, life)
+
+    def update_social(self, dt):
+        """Petting by resting the cursor on the pet, and break reminders."""
+        cx, cy = cursor_pos()
+        on_pet = (abs(cx - self.x) <= self.char.body_w * self.s * 0.6
+                  and self.feet_y - self.idle_h <= cy <= self.feet_y)
+        if on_pet and not self.press and self.state in ("idle", "walk", "sleep", "chase"):
+            self.hover_t += dt
+        else:
+            self.hover_t = 0.0
+        if self.hover_t >= PET_HOVER_S and time.monotonic() >= self.pet_ready_at:
+            self.hover_t = 0.0
+            self.pet_ready_at = time.monotonic() + PET_COOLDOWN_S
+            top = self.feet_y - self.idle_h
+            for rise in (26, 36, 46):
+                self.popup(self.x, top, "\u2665", "#ff7ab0", rise=rise)
+            if self.hp < self.max_hp():
+                self.hp += 1
+                self.hp_show_until = time.monotonic() + 3
+            if self.state != "sleep":              # sleeping pets just enjoy it
+                self.enter_idle(2.0, 4.0)
+                self.say("pet")
+
+        idle = user_idle_seconds()
+        if idle > 300:                             # five minutes away counts as a break
+            self.active_s = 0.0
+        elif idle < 60:
+            self.active_s += dt
+        every = self.v["break_reminder"].get() * 60
+        if every and self.active_s >= every:
+            self.active_s = 0.0
+            self.say("break", life=8, force=True)
+
     # ---- getting hurt ---------------------------------------------------- #
     def incoming_lunge(self, m):
-        if self.state in ("idle", "walk", "hunt", "guard") and random.random() < DODGE_CHANCE:
+        if self.state in ("idle", "walk", "chase", "hunt", "guard") and \
+                random.random() < DODGE_CHANCE:
             self.facing = -1 if m.x > self.x else 1     # roll away from it
             self.set_state("dodge")
             self.play("dodge")
@@ -951,7 +1085,7 @@ class DesktopPet:
         dx = m.x - self.x
         overlap = abs(dx) <= m.half_w + self.char.body_w * self.s * 0.5
         on_ground = self.feet_y >= self.ground - 2
-        vulnerable = self.state in ("idle", "walk", "hunt", "attack", "land", "guard")
+        vulnerable = self.state in ("idle", "walk", "chase", "hunt", "attack", "land", "guard")
         if overlap and on_ground and vulnerable and self.invuln <= 0 \
                 and self.fight_back.get():
             direction = -1 if dx > 0 else 1
@@ -967,6 +1101,7 @@ class DesktopPet:
         if self.hp <= 0:
             self.hp = 0
             self.faint()
+            self.say("faint")
             return
         self.facing = -direction                       # look at the attacker
         self.vx = direction * 90 * self.u
@@ -1003,6 +1138,8 @@ class DesktopPet:
 
     def on_monster_killed(self):
         self.v["kills"].set(self.v["kills"].get() + 1)   # traces update menu + save
+        if random.random() < 0.4:
+            self.say("kill")
 
     def update_monsters(self, dt):
         if self.monsters_on.get() and user_idle_seconds() < AWAY_S:
@@ -1019,6 +1156,10 @@ class DesktopPet:
         for p in self.popups:
             p.update(dt)
         self.popups = [p for p in self.popups if not p.gone]
+        if self.bubble:
+            self.bubble.update(dt)
+            if self.bubble.gone:
+                self.bubble = None
 
     def reach(self):
         return self.char.attack_reach * self.s
@@ -1058,6 +1199,9 @@ class DesktopPet:
         left, _, right, _ = work_area()
         actions = [("walk", 45), ("idle", 22), ("jump", 10), ("dodge", 8),
                    ("attack", 12), ("nap", 3)]
+        cx, cy = cursor_pos()
+        if left <= cx <= right and self.ground - 160 * self.u / 3 <= cy <= self.ground + 60:
+            actions.append(("chase", 6))   # cursor is down by the taskbar: play with it
         pick = random.choices([a for a, _ in actions],
                               weights=[w for _, w in actions])[0]
         if pick == "walk":
@@ -1079,6 +1223,12 @@ class DesktopPet:
             self.play("dodge")
         elif pick == "attack":
             self.start_attack()
+        elif pick == "chase":
+            self.set_state("chase")
+            self.play("run", loop=True)
+            self.timer = random.uniform(3, 6)
+            if random.random() < 0.5:
+                self.say("chase")
         elif pick == "nap":
             self.start_nap(random.uniform(20, 45))
         else:
@@ -1106,6 +1256,8 @@ class DesktopPet:
 
     def start_wake(self):
         self.canvas.itemconfig(self.z_id, text="")
+        if self.state == "sleep":
+            self.say("wake")
         if self.char.sleep_loops:
             self.enter_idle()
             return
@@ -1152,7 +1304,7 @@ class DesktopPet:
         else:
             if self.state == "sleep":
                 self.start_wake()
-            elif self.state in ("idle", "walk", "hunt", "guard"):
+            elif self.state in ("idle", "walk", "chase", "hunt", "guard"):
                 self.start_attack()
         self.press = None
         self.dragging = False
@@ -1191,6 +1343,7 @@ class DesktopPet:
         self.state_t += dt
         self.advance(dt)
         self.update_monsters(dt)
+        self.update_social(dt)
         u = self.u
         st = self.state
 
@@ -1211,7 +1364,7 @@ class DesktopPet:
             self.start_nap()
             return
 
-        if st in ("idle", "walk") and self.live_monsters():
+        if st in ("idle", "walk", "chase") and self.live_monsters():
             self.enter_hunt()
             st = self.state
 
@@ -1227,6 +1380,18 @@ class DesktopPet:
                 self.enter_idle()
             else:
                 self.x += step * self.facing
+
+        elif st == "chase":
+            cx, cy = cursor_pos()
+            dx = cx - self.x
+            self.timer -= dt
+            if self.timer <= 0 or cy < self.ground - 160 * u / 3 * 1.5:
+                self.enter_idle()                  # bored, or the cursor got away
+            elif abs(dx) < 12 * u and self.ground - 40 * u < cy < self.ground - self.idle_h:
+                self.start_jump(0)                 # it's right above: pounce!
+            elif abs(dx) > 6 * u:
+                self.facing = 1 if dx > 0 else -1
+                self.x += self.facing * min(52 * u * dt, abs(dx))
 
         elif st == "hunt":
             m = self.nearest_monster()
@@ -1335,12 +1500,12 @@ class DesktopPet:
         if self.x < lo:
             self.x = lo
             self.vx = abs(self.vx) * 0.5
-            if st == "walk":
+            if st in ("walk", "chase"):
                 self.enter_idle()
         elif self.x > hi:
             self.x = hi
             self.vx = -abs(self.vx) * 0.5
-            if st == "walk":
+            if st in ("walk", "chase"):
                 self.enter_idle()
         if st == "held":
             self.feet_y = min(self.feet_y, self.ground)
