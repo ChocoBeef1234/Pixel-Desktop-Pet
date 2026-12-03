@@ -90,6 +90,13 @@ Key ideas that span files:
   `self.unlock(id)` at the event site. Unlocked ids are a comma list in the `achievements`
   setting, read through `parse_achievements()`. Progress keys listed in `PROGRESS` survive
   "Reset all settings".
+- **Workday moments**: `workday_moment()` (pure, self-checked) picks lunch / home / weekend
+  from the clock and the `home_time` setting. `check_workday()` runs on the once-a-second
+  check and fires each once a day, only while the user is active and not in a call or focus.
+  `update_social()` also greets the user after `WELCOME_AWAY_S` away and runs the break
+  reminder, whose bubble is clickable (`say(..., on_click=)` -> `break_done()`).
+- **Office first**: the pet is for office workers. New features must stay quiet in calls
+  (`quiet()`), during focus, and while hidden; sound stays off by default.
 - **Scaling**: `build_frames()` scales the character so its idle height matches the Size
   setting. Pixel art gets whole-number scaling. `self.u` is the movement unit (1.0 is about a
   15 px sprite), and speeds, ranges and slime sizes are multiplied by it.

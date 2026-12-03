@@ -34,12 +34,16 @@ hunts down slimes that drop in from time to time.
 - Plays with your cursor: now and then it chases the mouse along the taskbar and
   pounces when it's right above
 - Talks in little pixel speech bubbles: greets you, cheers kills, grumbles when it
-  faints. Optional break reminder every 30-90 minutes of computer use
+  faints. Optional break reminder every 30-90 minutes of computer use: click the
+  bubble when you've had your break for hearts and a little XP
+- Made for the workday: it welcomes you back after you've been away, cheers you
+  on Monday and Friday mornings, reminds you about lunch, and tells you when it's
+  home time (or the weekend). Pick your home time in Settings, or turn it off
 - Focus timer: start a 15/25/50 minute session from the right-click menu or
   Settings. A pixel countdown floats over your pet, slimes stay away and it sits
   quietly with you (it pauses if you're away 5+ minutes). When time's up it
   celebrates, gives XP, and counts down a 5-minute break
-- Quiet retro sound effects (sword swings, hits, slime pops, combos, level ups,
+- Retro sound effects, off by default so it's office-safe (sword swings, hits, slime pops, combos, level ups,
   petting...), generated in code with no audio files. Low/Medium/High volume or off
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it
@@ -76,7 +80,7 @@ right away.
 
 | Tab | What you can change |
 |---|---|
-| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, focus timer, break reminder |
+| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, focus timer, break reminder, home time cheer |
 | Monsters | Monsters on/off, spawn rate, max at once, spawn one now, summon King Slime, slimes fight back, pet HP, slimes defeated (with reset), King Slimes defeated, level and XP |
 | Trophies | Every achievement (unlocked ones in gold; point at one to see how to get it), best combo, times petted, breaks taken and focus sessions |
 | System | Start with Windows, hide in fullscreen apps, quiet during calls, sound effects and volume, reset all settings (keeps your character and all progress: kills, level, trophies) |
