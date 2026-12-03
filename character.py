@@ -136,11 +136,37 @@ def _runs(alpha, horizontal, merge_gap):
     return merged
 
 
+def _grid(im, merge_gap):
+    """Rows and columns of equal cells split by transparent gaps -> cells, else None."""
+    a = im.getchannel("A")
+    cols, rows = _runs(a, True, merge_gap), _runs(a, False, merge_gap)
+    W, H = im.size
+    if len(cols) < 2 or len(rows) < 2 or W % len(cols) or H % len(rows):
+        return None
+    cw, ch = W // len(cols), H // len(rows)
+    # Every bit of art must sit inside one square cell, else it's one picture with holes
+    # (or a strip whose frames have floating effects).
+    if cw != ch or any(s // cw != e // cw for s, e in cols) or \
+            any(s // ch != e // ch for s, e in rows):
+        return None
+    cells = [im.crop((x, y, x + cw, y + ch)) for y in range(0, H, ch) for x in range(0, W, cw)]
+    filled = [bool(c.getchannel("A").getbbox()) for c in cells]
+    if not (all(filled[:len(cols)]) and all(filled[::len(cols)])):
+        return None     # real sheets fill the first row and first column
+    return [c for c, f in zip(cells, filled) if f]
+
+
 def _split_sheet(im, entry):
     W, H = im.size
     layout = entry.get("layout", "auto")
     n = entry.get("frames")
     fw, fh = entry.get("frame_width"), entry.get("frame_height")
+
+    if layout in ("auto", "grid") and not (n or fw or fh):
+        for gap in (0, int(entry.get("merge_gap", 3))):   # grid gaps can be 1-2px thin
+            cells = _grid(im, gap)
+            if cells:
+                return cells
 
     if layout == "grid" or fw or fh:
         fw, fh = int(fw or W), int(fh or H)
@@ -376,3 +402,30 @@ class Character:
                 if f:
                     files.append(f)
         return files
+
+
+if __name__ == "__main__":      # self-check for sheet slicing: python character.py
+    def sheet(size, boxes):
+        im = Image.new("RGBA", size, (0, 0, 0, 0))
+        for b in boxes:
+            im.paste((255, 0, 0, 255), b)
+        return im
+
+    grid = sheet((192, 192), [(x + 4, y + 4, x + 60, y + 60)
+                              for y in (0, 64, 128) for x in (0, 64, 128)][:8])
+    assert len(_split_sheet(grid, {})) == 8, "3x3 grid with one empty cell"
+    assert _split_sheet(grid, {})[0].size == (64, 64)
+    holey = sheet((64, 64), [(2, 2, 20, 20), (40, 40, 60, 60)])   # one picture, two blobs
+    assert len(_split_sheet(holey, {})) == 1, "square image with gaps stays one frame"
+    strip = sheet((128, 32), [(x + 2, 2, x + 30, 30) for x in (0, 32, 64, 96)])
+    assert len(_split_sheet(strip, {})) == 4, "plain strip unchanged"
+    two_rows = sheet((256, 128), [(x + 4, y + 4, x + 60, y + 60)
+                                  for y in (0, 64) for x in (0, 64, 128, 192)])
+    assert len(_split_sheet(two_rows, {})) == 8, "2x4 grid (used to split as 2 squares)"
+    thin = sheet((192, 192), [(x + 1, y + 1, x + 63, y + 63)          # 2px gaps only
+                              for y in (0, 64, 128) for x in (0, 64, 128)])
+    assert len(_split_sheet(thin, {})) == 9, "grid with thin gaps"
+    fx_strip = sheet((128, 32), [b for x in (0, 32, 64, 96)          # body + floating spark
+                                 for b in ((x + 2, 18, x + 30, 30), (x + 10, 2, x + 20, 8))])
+    assert len(_split_sheet(fx_strip, {})) == 4, "strip with floating effects is not a grid"
+    print("character.py self-check ok")

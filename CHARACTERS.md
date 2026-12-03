@@ -43,7 +43,10 @@ in the **Character** menu.
 - **Strip with transparent gaps between frames**, with frames of any size. Detected automatically.
 - **Animated GIF / WebP**: each GIF frame's own timing is used.
 - **Folder of frames**, e.g. `run/` containing `1.png, 2.png, ...`, played in natural number order.
-- **Grid sheet** (several rows): set `frame_width` / `frame_height` in `character.json`.
+- **Grid sheet** (several rows of square frames with transparent gaps between them, even
+  1-2px), e.g. a 192×192 sheet of 3×3 frames. Detected automatically, read left→right,
+  top→bottom, empty cells skipped. For grids without gaps or with non-square cells, set
+  `frame_width` / `frame_height` in `character.json`.
 - **Strip of non-square frames with no gaps**: set `frames` (the count) in `character.json`.
 
 ### File name detection
