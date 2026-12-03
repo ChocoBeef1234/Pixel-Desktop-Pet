@@ -61,6 +61,11 @@ Key ideas that span files:
   - States are strings in `self.state`: idle, walk, chase, hunt, attack, guard, jump, dodge,
     fall, land, held, hurt, fainted, sleep, wake.
   - `update_social(dt)` handles petting, speech and the break reminder every tick.
+  - Focus timer: `start_focus(seconds)` / `stop_focus()`, ticked by `update_focus()`.
+    `self.focus_mode` is None, "focus" or "break". During "focus" there are no spawns,
+    no `choose_action()` (it just idles) and `say()` stays quiet. A `Clock` overlay shows
+    mm:ss. Away > `FOCUS_AWAY_S` pushes `focus_end` back. Finished sessions count in
+    `focus_sessions`.
   - Animations run through `play()` / `advance()` using per-frame `ms`.
 - **Window platforms**: the window list (`self.platforms`) refreshes on the once-a-second
   check. `self.ground` is the taskbar floor and `self.floor` is the surface the pet stands on

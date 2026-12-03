@@ -216,6 +216,9 @@ class SettingsWindow(tk.Toplevel):
         self.row(p, "Sound effects", self.toggle(p, v["sound"]))
         self.row(p, "Volume", self.choice_bar(
             p, v["volume"], [(a, a) for a in ("Low", "Medium", "High")]))
+        self.row(p, "Focus timer", self.boxed(p, tk.Button, textvariable=self.pet.focus_label,
+                                              command=self.pet.toggle_focus, bg=PANEL,
+                                              padx=10, pady=2))
         self.row(p, "Break reminder", self.choice_bar(
             p, v["break_reminder"], [(0, "Off"), (30, "30m"), (45, "45m"), (60, "1h"),
                                      (90, "90m")]))
@@ -261,11 +264,13 @@ class SettingsWindow(tk.Toplevel):
             for (name, title), (_t, _h, got) in zip(cells, self.pet.trophies()):
                 name.config(text=("* " if got else "- ") + title,
                             fg=GOLD if got else DIM)
-            stats.set("Best combo: x%d    Times petted: %d    %s" % (
-                v["best_combo"].get(), v["pets"].get(), self.pet.ach_label()))
-        tk.Label(p, textvariable=stats, font=self.font, bg=PANEL, fg=ON_TEXT).grid(
+            stats.set("Best combo: x%d    Times petted: %d    %s\nFocus sessions: %d" % (
+                v["best_combo"].get(), v["pets"].get(), self.pet.ach_label(),
+                v["focus_sessions"].get()))
+        tk.Label(p, textvariable=stats, font=self.font, bg=PANEL, fg=ON_TEXT,
+                 justify="left").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        for key in ("achievements", "best_combo", "pets"):
+        for key in ("achievements", "best_combo", "pets", "focus_sessions"):
             self.watch(v[key], refresh)
 
     def page_system(self, p):
