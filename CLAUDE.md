@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A Windows-only desktop pet (Python 3.10+, tkinter, Pillow). A pixel character walks on top of
 the taskbar and on window tops, fights slimes, levels up, naps, chases the cursor, can be
 petted, talks in speech bubbles, and can be dragged/thrown. Public repo:
-`ChocoBeef1234/meow-knight-pet`. There is no build step, no test suite and no linter config.
+`ChocoBeef1234/Pixel-Desktop-Pet`. There is no build step, no test suite and no linter config.
 
 ## Rules for every change
 - Build on the existing codebase: extend the current modules, helpers and patterns
