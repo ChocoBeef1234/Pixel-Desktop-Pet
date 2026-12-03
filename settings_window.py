@@ -213,12 +213,11 @@ class SettingsWindow(tk.Toplevel):
             p, v["activity"], [(a, a) for a in ("Calm", "Normal", "Playful")]))
         self.row(p, "Walk on windows", self.toggle(p, v["window_walk"]))
         self.row(p, "Speech bubbles", self.toggle(p, v["speech"]))
-        self.row(p, "Sound effects", self.toggle(p, v["sound"]))
-        self.row(p, "Volume", self.choice_bar(
-            p, v["volume"], [(a, a) for a in ("Low", "Medium", "High")]))
         self.row(p, "Break reminder", self.choice_bar(
             p, v["break_reminder"], [(0, "Off"), (30, "30m"), (45, "45m"), (60, "1h"),
                                      (90, "90m")]))
+        self.row(p, "Home time cheer", self.choice_bar(
+            p, v["home_time"], [(t, t) for t in ("Off", "17:00", "17:30", "18:00", "18:30")]))
 
     def page_monsters(self, p):
         v = self.pet.v
@@ -247,31 +246,36 @@ class SettingsWindow(tk.Toplevel):
     def page_trophies(self, p):
         v = self.pet.v
         stats = tk.StringVar()
-        cells = []
+        hint_default = "Point at a trophy to see how to get it"
+        hint = tk.StringVar(value=hint_default)
+        tk.Label(p, textvariable=stats, font=self.font, bg=PANEL, fg=ON_TEXT,
+                 justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        names = []
         for i, (title, how, _) in enumerate(self.pet.trophies()):
-            cell = tk.Frame(p, bg=PANEL)
-            cell.grid(row=1 + i // 2, column=i % 2, sticky="nw", padx=(0, 14), pady=3)
-            name = tk.Label(cell, font=self.font, bg=PANEL, anchor="w")
-            name.pack(anchor="w")
-            tk.Label(cell, text=how, font=self.font, bg=PANEL, fg=DIM, anchor="w",
-                     justify="left", wraplength=250).pack(anchor="w")
-            cells.append((name, title))
+            name = tk.Label(p, font=self.font, bg=PANEL, anchor="w")
+            name.grid(row=1 + i // 3, column=i % 3, sticky="w", padx=(0, 14), pady=2)
+            name.bind("<Enter>", lambda _e, h=how: hint.set(h))
+            name.bind("<Leave>", lambda _e: hint.set(hint_default))
+            names.append((name, title))
+        tk.Label(p, textvariable=hint, font=self.font, bg=PANEL, fg=DIM).grid(
+            row=p.grid_size()[1], column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         def refresh(*_):
-            for (name, title), (_t, _h, got) in zip(cells, self.pet.trophies()):
-                name.config(text=("* " if got else "- ") + title,
-                            fg=GOLD if got else DIM)
-            stats.set("Best combo: x%d    Times petted: %d    %s" % (
-                v["best_combo"].get(), v["pets"].get(), self.pet.ach_label()))
-        tk.Label(p, textvariable=stats, font=self.font, bg=PANEL, fg=ON_TEXT).grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        for key in ("achievements", "best_combo", "pets"):
+            for (name, title), (_t, _h, got) in zip(names, self.pet.trophies()):
+                name.config(text=("* " if got else "- ") + title, fg=GOLD if got else DIM)
+            stats.set("%s    Best combo: x%d\nTimes petted: %d    Breaks taken: %d" % (
+                self.pet.ach_label(), v["best_combo"].get(), v["pets"].get(),
+                v["breaks"].get()))
+        for key in ("achievements", "best_combo", "pets", "breaks"):
             self.watch(v[key], refresh)
 
     def page_system(self, p):
         self.row(p, "Start with Windows", self.toggle(p, self.pet.startup_on,
                                                       after=self.pet.toggle_startup))
         self.row(p, "Hide in fullscreen apps", self.toggle(p, self.pet.v["hide_fullscreen"]))
+        self.row(p, "Sound effects", self.toggle(p, self.pet.v["sound"]))
+        self.row(p, "Volume", self.choice_bar(
+            p, self.pet.v["volume"], [(a, a) for a in ("Low", "Medium", "High")]))
         self.row(p, "Reset all settings", self.button(p, "Reset", self.reset_all, danger=True))
         tk.Label(p, text="Font: Silkscreen by Jason Kottke\n(SIL Open Font License,"
                          " see fonts/OFL.txt)",

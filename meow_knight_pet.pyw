@@ -76,14 +76,50 @@ QUIPS = {
     "wake": ["*yawn*", "Huh? I'm up!", "Nice nap.", "Morning!"],
     "pet": ["Purr...", "Hehe!", "More please!", "<3", "Mrrp!"],
     "chase": ["I'll get you!", "Mine!", "Come back!"],
+    "welcome": ["Welcome back!", "You're back! Missed you.", "Yay, you're here!"],
+    "lunch": ["Lunch time! Go eat something yummy.", "It's noon! Time for a food break."],
+    "home": ["Home time! Great work today.", "Day's done! Time to log off?"],
+    "weekend": ["It's the weekend! Great week!", "Friday done! Enjoy your weekend!"],
+    "break_done": ["Feels better, right?", "Nice stretch!", "Good job looking after you!"],
     "break": ["Time for a break! Stretch a bit.", "Rest your eyes for a minute?",
               "Drink some water!", "Stand up and stretch!"],
 }
 
 
-def greeting(hour):
+def greeting(hour, wday=0):
+    if 5 <= hour < 12 and wday in (0, 4):
+        return "Happy Monday! You've got this." if wday == 0 else "Happy Friday! Almost there!"
     return ("Up late? Don't forget to sleep!" if hour < 5 else "Good morning!" if hour < 12
             else "Good afternoon!" if hour < 18 else "Good evening!")
+
+
+HOME_TIMES = ("Off", "17:00", "17:30", "18:00", "18:30")
+WELCOME_AWAY_S = 600     # away this long and it greets you when you're back
+
+
+def workday_moment(t, home_time):
+    """'lunch', 'home' or 'weekend' for a time.struct_time on a workday, else None."""
+    if t.tm_wday >= 5:
+        return None
+    mins = t.tm_hour * 60 + t.tm_min
+    if 12 * 60 <= mins < 12 * 60 + 30:
+        return "lunch"
+    if home_time != "Off":
+        h, m = map(int, home_time.split(":"))
+        if h * 60 + m <= mins < h * 60 + m + 30:
+            return "weekend" if t.tm_wday == 4 else "home"
+    return None
+
+
+def _t(wday, h, m):
+    return time.struct_time((2026, 1, 1, h, m, 0, wday, 1, -1))
+
+
+assert [workday_moment(_t(1, 12, 10), "18:00"), workday_moment(_t(1, 18, 5), "18:00"),
+        workday_moment(_t(4, 18, 5), "18:00"), workday_moment(_t(5, 12, 10), "18:00"),
+        workday_moment(_t(1, 18, 5), "Off"), workday_moment(_t(1, 18, 30), "18:00")] == \
+    ["lunch", "home", "weekend", None, None, None]
+assert greeting(9, 0).startswith("Happy Monday") and greeting(9, 2) == "Good morning!"
 
 # Sound effects: tiny chiptune WAVs built in memory at startup (no audio files).
 SFX_VOLUMES = {"Low": 0.08, "Medium": 0.18, "High": 0.35}   # peak amplitude, 0..1
@@ -148,17 +184,18 @@ DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
             "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
-            "achievements": "", "pets": 0, "best_combo": 0, "sound": True, "volume": "Low",
-            "boss_kills": 0}
+            "achievements": "", "pets": 0, "best_combo": 0, "sound": False, "volume": "Low",
+            "boss_kills": 0, "home_time": "18:00", "breaks": 0}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
           "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9),
-          "boss_kills": (0, 10 ** 9)}
+          "boss_kills": (0, 10 ** 9), "breaks": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
-           "break_reminder": list(BREAK_CHOICES), "volume": list(SFX_VOLUMES)}
+           "break_reminder": list(BREAK_CHOICES), "volume": list(SFX_VOLUMES),
+           "home_time": list(HOME_TIMES)}
 
 # Saved progress, kept by "Reset all settings"
-PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo", "boss_kills")
+PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo", "boss_kills", "breaks")
 
 # Leveling: XP from kills, quick kills chain into combos for bonus XP
 COMBO_S = 3.0            # a kill within this long of the last one extends the combo
@@ -201,6 +238,8 @@ ACHIEVEMENTS = [
     ("slam", "Air Mail", "Hurt a slime by throwing your pet at it", None),
     ("king", "Regicide", "Defeat a King Slime", lambda p: p.v["boss_kills"].get() >= 1),
     ("king10", "Kingslayer", "Defeat 10 King Slimes", lambda p: p.v["boss_kills"].get() >= 10),
+    ("self_care", "Self Care", "Take 10 breaks when it reminds you",
+     lambda p: p.v["breaks"].get() >= 10),
 ]
 ACH_IDS = [a[0] for a in ACHIEVEMENTS]
 
@@ -627,7 +666,7 @@ class Bubble:
     """Pixel speech bubble that floats above the pet's head for a few seconds."""
     PAPER, INK = "#f0e8ff", "#1a1020"
 
-    def __init__(self, pet, text, life):
+    def __init__(self, pet, text, life, on_click=None):
         self.pet, self.life, self.t, self.gone = pet, life, 0.0, False
         self.win = tk.Toplevel(pet.root)
         make_overlay(self.win)
@@ -646,6 +685,9 @@ class Bubble:
                                     (cx - 2, h + 3, cx + 2, h + 6, self.INK)):
             c.create_rectangle(x0, y0, x1, y1, fill=col, width=0)
         c.tag_raise(tid)
+        if on_click:
+            c.config(cursor="hand2")
+            c.bind("<Button-1>", lambda _e: (self.destroy(), on_click()))
         self.w, self.h = w, h + 6
         c.config(width=self.w, height=self.h)
         self.last_geom = None
@@ -1059,6 +1101,9 @@ class DesktopPet:
         self.hover_t = 0.0
         self.pet_ready_at = 0.0
         self.active_s = 0.0
+        self.was_away = False
+        self.welcome_next = False
+        self.moments_done = set()
         self.hit_done = True
         self.spawn_timer = random.uniform(*FIRST_SPAWN_S)
         self.combo = 0
@@ -1093,7 +1138,8 @@ class DesktopPet:
 
         self.enter_idle()
         self.root.after(TICK_MS, self.tick)
-        self.root.after(1200, lambda: self.say(greeting(time.localtime().tm_hour)))
+        now = time.localtime()
+        self.root.after(1200, lambda: self.say(greeting(now.tm_hour, now.tm_wday)))
 
     # ---- characters ------------------------------------------------------ #
     def load_initial_character(self, wanted):
@@ -1464,7 +1510,7 @@ class DesktopPet:
         except RuntimeError:
             pass                             # no audio device: stay silent
 
-    def say(self, text, life=3.5, force=False):
+    def say(self, text, life=3.5, force=False, on_click=None):
         """Speech bubble above the pet (force: show even with speech turned off)."""
         if self.hidden or not (force or self.v["speech"].get()):
             return
@@ -1472,7 +1518,7 @@ class DesktopPet:
             text = random.choice(QUIPS[text])
         if self.bubble:
             self.bubble.destroy()
-        self.bubble = Bubble(self, text, life)
+        self.bubble = Bubble(self, text, life, on_click)
         self.sfx("bubble")
 
     def update_social(self, dt):
@@ -1500,6 +1546,16 @@ class DesktopPet:
                 self.say("pet")
 
         idle = user_idle_seconds()
+        if idle >= WELCOME_AWAY_S:
+            self.was_away = True
+        elif idle < 2 and self.was_away:
+            self.was_away = False
+            if self.state == "sleep":              # a napping pet greets you as it wakes
+                self.welcome_next = True
+            else:
+                self.say("welcome")
+                if self.state in ("idle", "walk"):
+                    self.start_jump(0)
         if idle > 300:                             # five minutes away counts as a break
             self.active_s = 0.0
         elif idle < 60:
@@ -1507,7 +1563,28 @@ class DesktopPet:
         every = self.v["break_reminder"].get() * 60
         if every and self.active_s >= every:
             self.active_s = 0.0
-            self.say("break", life=8, force=True)
+            self.say(random.choice(QUIPS["break"]) + "\n(click me when done)", life=30,
+                     force=True, on_click=self.break_done)
+
+    def break_done(self):
+        """The user clicked the break reminder: thank them for looking after themselves."""
+        self.v["breaks"].set(self.v["breaks"].get() + 1)
+        for rise in (26, 36, 46):
+            self.popup(self.x, self.feet_y - self.idle_h, "\u2665", "#ff7ab0", rise=rise)
+        self.sfx("pet")
+        self.gain_xp(2)
+        self.say("break_done")
+
+    def check_workday(self):
+        """Lunch, home-time and weekend cheers, once each per day, only when you're here."""
+        t = time.localtime()
+        moment = workday_moment(t, self.v["home_time"].get())
+        key = (t.tm_yday, moment)
+        if moment and key not in self.moments_done and user_idle_seconds() < 60:
+            self.moments_done.add(key)
+            self.say(moment, life=6)
+            if self.state in ("idle", "walk"):
+                self.start_jump(0)
 
     # ---- getting hurt ---------------------------------------------------- #
     def incoming_lunge(self, m):
@@ -1799,7 +1876,8 @@ class DesktopPet:
         self.canvas.itemconfig(self.z_id, text="")
         self.sfx("wake")
         if self.state == "sleep":
-            self.say("wake")
+            self.say("welcome" if self.welcome_next else "wake")
+            self.welcome_next = False
         if self.char.sleep_loops:
             self.enter_idle()
             return
@@ -1869,6 +1947,7 @@ class DesktopPet:
             self.platforms = visible_windows() if self.v["window_walk"].get() else []
             if not self.hidden:
                 self.check_achievements()
+                self.check_workday()
             if kernel32.WaitForSingleObject(ctypes.c_void_p(self.settings_event), 0) == 0:
                 self.open_settings()       # someone opened the app again
         try:
