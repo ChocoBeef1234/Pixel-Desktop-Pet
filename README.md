@@ -27,6 +27,8 @@ hunts down slimes that drop in from time to time.
   pounces when it's right above
 - Talks in little pixel speech bubbles: greets you, cheers kills, grumbles when it
   faints. Optional break reminder every 30-90 minutes of computer use
+- Quiet retro sound effects (sword swings, hits, slime pops, combos, level ups,
+  petting...), generated in code with no audio files. Low/Medium/High volume or off
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it
 - Pixel-art **Settings** window for everything: character, size, nap timer,
@@ -58,7 +60,7 @@ right away.
 
 | Tab | What you can change |
 |---|---|
-| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, break reminder |
+| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, break reminder |
 | Monsters | Monsters on/off, spawn rate, max at once, spawn one now, slimes fight back, pet HP, slimes defeated (with reset), level and XP |
 | System | Start with Windows, hide in fullscreen apps, reset all settings (keeps your character, slime count and level) |
 

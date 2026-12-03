@@ -14,7 +14,9 @@ A little character that lives on top of your taskbar.
 Characters live in the "characters" folder. See CHARACTERS.md to add your own.
 Double-click this .pyw file to run without a console window.
 """
+import array
 import ctypes
+import io
 import json
 import math
 import os
@@ -25,7 +27,9 @@ import sys
 import time
 import tkinter as tk
 import traceback
+import wave
 import winreg
+import winsound
 from tkinter import filedialog, messagebox
 
 try:
@@ -81,16 +85,75 @@ def greeting(hour):
     return ("Up late? Don't forget to sleep!" if hour < 5 else "Good morning!" if hour < 12
             else "Good afternoon!" if hour < 18 else "Good evening!")
 
+# Sound effects: tiny chiptune WAVs built in memory at startup (no audio files).
+SFX_VOLUMES = {"Low": 0.08, "Medium": 0.18, "High": 0.35}   # peak amplitude, 0..1
+SFX_RATE = 11025
+# Each sound is a list of notes: (start Hz, end Hz, ms, "sq" | "tri" | "noise").
+SFX = {
+    "swing": [(0, 0, 70, "noise")],
+    "hit": [(220, 110, 70, "sq")],
+    "pop": [(400, 900, 60, "sq"), (900, 1400, 60, "sq")],
+    "hurt": [(300, 120, 150, "sq")],
+    "faint": [(392, 392, 110, "tri"), (330, 330, 110, "tri"), (262, 200, 170, "tri")],
+    "level": [(523, 523, 70, "sq"), (659, 659, 70, "sq"), (784, 784, 70, "sq"),
+              (1047, 1047, 160, "sq")],
+    "combo": [(660, 660, 50, "sq"), (990, 990, 70, "sq")],
+    "slam": [(0, 0, 50, "noise"), (120, 50, 120, "tri")],
+    "pet": [(880, 1100, 60, "tri")],
+    "bubble": [(1200, 1500, 35, "tri")],
+    "wake": [(392, 392, 70, "tri"), (523, 523, 70, "tri"), (659, 784, 120, "tri")],
+}
+SFX_SOFT = {"pet", "bubble"}     # these never cut off a sound that's still playing
+
+
+def chip_wav(notes, volume, rate=SFX_RATE):
+    """8-bit mono WAV bytes for a list of (start Hz, end Hz, ms, shape) notes."""
+    buf = array.array("B")
+    for f0, f1, ms, shape in notes:
+        n, phase = int(rate * ms / 1000), 0.0
+        for i in range(n):
+            t = i / n
+            phase = (phase + (f0 + (f1 - f0) * t) / rate) % 1.0
+            if shape == "noise":
+                s = random.uniform(-1, 1)
+            elif not f0:
+                s = 0.0                                     # rest
+            elif shape == "sq":
+                s = 1.0 if phase < 0.5 else -1.0
+            else:
+                s = 4 * abs(phase - 0.5) - 1
+            env = min(1.0, i / 30) * (1 - t)                # no click, then fade out
+            buf.append(int(128 + 127 * volume * env * s))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(1)
+        w.setframerate(rate)
+        w.writeframes(buf.tobytes())
+    return out.getvalue()
+
+
+def sound_bank(volume):
+    return {k: chip_wav(notes, SFX_VOLUMES[volume]) for k, notes in SFX.items()}
+
+
+_wav = chip_wav([(440, 440, 100, "sq")], 0.5)
+assert _wav[:4] == b"RIFF" and _wav[8:16] == b"WAVEfmt " and len(_wav) == 44 + 1102, \
+    "chip_wav self-check"
+assert all(sum(n[2] for n in v) < 400 for v in SFX.values()), "sounds stay short"
+
+
 # Everything the Settings window can change (saved in settings.json).
 DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
-            "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0}
+            "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
+            "sound": True, "volume": "Low"}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
           "xp": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
-           "break_reminder": list(BREAK_CHOICES)}
+           "break_reminder": list(BREAK_CHOICES), "volume": list(SFX_VOLUMES)}
 
 # Leveling: XP from kills, quick kills chain into combos for bonus XP
 COMBO_S = 3.0            # a kill within this long of the last one extends the combo
@@ -604,6 +667,7 @@ class Slime:
         self.hp -= damage
         self.flash = 0.16
         u = self.pet.u
+        self.pet.sfx("hit")
         self.pet.popup(self.x, self.top_y(), str(damage), color,
                        size=1.0 + 0.25 * (damage - 1))
         winding_up = self.lunge_planned and self.crouch > 0 and not self.airborne
@@ -833,12 +897,16 @@ class DesktopPet:
         self.hidden = False
         self.next_fullscreen_check = 0.0
         self.settings_event = create_settings_event()
+        self.sounds = sound_bank(self.v["volume"].get())
+        self.sfx_bytes, self.sfx_end = b"", 0.0
 
         self.build_menu()
         self.build_frames()
         for var in self.v.values():
             var.trace_add("write", lambda *_: self.save_settings())
         self.v["size"].trace_add("write", lambda *_: self.build_frames())
+        self.v["volume"].trace_add("write", lambda *_: setattr(
+            self, "sounds", sound_bank(self.v["volume"].get())))
         self.v["kills"].trace_add("write", lambda *_: self.menu.entryconfig(
             self.kills_index, label="Slimes defeated: %d" % self.v["kills"].get()))
         self.v["xp"].trace_add("write", lambda *_: self.menu.entryconfig(
@@ -981,6 +1049,8 @@ class DesktopPet:
         if hide == self.hidden:
             return
         self.hidden = hide
+        if hide:
+            winsound.PlaySound(None, 0)          # stop whatever is playing
         if self.bubble:
             self.bubble.destroy()
         for w in [self.root] + [m.win for m in self.monsters] + [p.win for p in self.popups]:
@@ -1007,6 +1077,7 @@ class DesktopPet:
         self.menu.add_checkbutton(label="Monsters appear", variable=self.v["monsters"])
         self.menu.add_checkbutton(label="Slimes fight back", variable=self.v["fight_back"])
         self.menu.add_checkbutton(label="Walk on windows", variable=self.v["window_walk"])
+        self.menu.add_checkbutton(label="Sound", variable=self.v["sound"])
         size = tk.Menu(self.menu, tearoff=0)
         for label, _ in SIZES:
             size.add_radiobutton(label=label, variable=self.v["size"], value=label)
@@ -1146,6 +1217,23 @@ class DesktopPet:
             self.popups.pop(0).destroy()
         self.popups.append(Popup(self, x, y, text, color, size, rise))
 
+    def sfx(self, name):
+        """Play a sound effect (never while hidden, muted, or asleep unless waking)."""
+        now = time.monotonic()
+        if self.hidden or not self.v["sound"].get() or \
+                (self.state == "sleep" and name != "wake") or \
+                (name in SFX_SOFT and now < self.sfx_end):
+            return
+        # shortcut: winsound plays one sound at a time, so a new one cuts off the last;
+        # mix into a single stream if overlapping sounds ever matter.
+        self.sfx_bytes = self.sounds[name]   # SND_ASYNC reads this memory while it plays
+        self.sfx_end = now + (len(self.sfx_bytes) - 44) / SFX_RATE
+        try:
+            winsound.PlaySound(self.sfx_bytes, winsound.SND_MEMORY | winsound.SND_ASYNC
+                               | winsound.SND_NODEFAULT)
+        except RuntimeError:
+            pass                             # no audio device: stay silent
+
     def say(self, text, life=3.5, force=False):
         """Speech bubble above the pet (force: show even with speech turned off)."""
         if self.hidden or not (force or self.v["speech"].get()):
@@ -1155,6 +1243,7 @@ class DesktopPet:
         if self.bubble:
             self.bubble.destroy()
         self.bubble = Bubble(self, text, life)
+        self.sfx("bubble")
 
     def update_social(self, dt):
         """Petting by resting the cursor on the pet, and break reminders."""
@@ -1171,6 +1260,7 @@ class DesktopPet:
             top = self.feet_y - self.idle_h
             for rise in (26, 36, 46):
                 self.popup(self.x, top, "\u2665", "#ff7ab0", rise=rise)
+            self.sfx("pet")
             if self.hp < self.max_hp():
                 self.hp += 1
                 self.hp_show_until = time.monotonic() + 3
@@ -1216,10 +1306,12 @@ class DesktopPet:
         if self.hp <= 0:
             self.hp = 0
             self.faint()
+            self.sfx("faint")
             self.say("faint")
             return
         self.facing = -direction                       # look at the attacker
         self.vx = direction * 90 * self.u
+        self.sfx("hurt")
         self.set_state("hurt")
         self.play("hurt")
 
@@ -1250,6 +1342,7 @@ class DesktopPet:
                 hit_any = True
         if hit_any:
             self.popup(self.x, self.ground - 26 * self.u, "SLAM", "#ffb347", size=0.9)
+            self.sfx("slam")
 
     def on_monster_killed(self):
         self.v["kills"].set(self.v["kills"].get() + 1)   # traces update menu + save
@@ -1257,6 +1350,7 @@ class DesktopPet:
         self.combo = self.combo + 1 if now - self.last_kill <= COMBO_S else 1
         self.last_kill = now
         head = self.feet_y - self.idle_h - 14 * self.u
+        self.sfx("combo" if self.combo >= 2 else "pop")
         if self.combo >= 2:
             self.popup(self.x, head, "COMBO x%d" % self.combo, "#ffd84a",
                        size=min(1.6, 0.9 + 0.1 * self.combo), rise=36)
@@ -1270,6 +1364,7 @@ class DesktopPet:
             self.hp_show_until = time.monotonic() + 3
             self.popup(self.x, self.feet_y - self.idle_h - 22 * self.u,
                        "LEVEL %d!" % self.level(), "#ffd84a", size=1.4, rise=50)
+            self.sfx("level")
         if random.random() < 0.4:
             self.say("kill")
 
@@ -1440,6 +1535,7 @@ class DesktopPet:
         self.set_state("attack")
         self.play(random.choice(self.char.attacks))
         self.hit_done = False
+        self.sfx("swing")
 
     def start_nap(self, seconds=None):
         if seconds is None:          # user went away: a proper rest heals fully
@@ -1451,6 +1547,7 @@ class DesktopPet:
 
     def start_wake(self):
         self.canvas.itemconfig(self.z_id, text="")
+        self.sfx("wake")
         if self.state == "sleep":
             self.say("wake")
         if self.char.sleep_loops:
