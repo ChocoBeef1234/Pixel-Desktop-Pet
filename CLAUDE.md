@@ -56,8 +56,14 @@ Key ideas that span files:
   stay crisp. Positions are set by changing each window's geometry every tick.
 - **Main loop**: `DesktopPet.tick()` runs every `TICK_MS` (30 ms), then calls `update(dt)`
   (state machine) and `render()`.
-  - Once a second it also checks two things: fullscreen apps (which hide and pause
-    everything) and the second-launch event (which opens Settings).
+  - Once a second it also checks three things: fullscreen apps (which hide and pause
+    everything), calls (`call_active()`: mic/webcam in use per the `CapabilityAccessManager`
+    registry keys) and the second-launch event (which opens Settings).
+  - **Meeting mode**: `quiet()` is true in a call (if `meeting_mode` is on) or while the
+    menu's "Do not disturb" is ticked. It silences `sfx()` and `say()` (break reminder
+    waits), blocks `spawn_monster()`, limits `choose_action()` to walk/idle/nap, and
+    `update_quiet()` poofs slimes on entry and hops on exit. New noisy features must
+    respect it.
   - States are strings in `self.state`: idle, walk, chase, hunt, attack, guard, jump, dodge,
     fall, land, held, hurt, fainted, sleep, wake.
   - `update_social(dt)` handles petting, speech and the break reminder every tick.
