@@ -210,6 +210,7 @@ class SettingsWindow(tk.Toplevel):
             p, v["nap_after_min"], [(0, "Off"), (1, "1m"), (3, "3m"), (5, "5m"), (10, "10m")]))
         self.row(p, "Activity", self.choice_bar(
             p, v["activity"], [(a, a) for a in ("Calm", "Normal", "Playful")]))
+        self.row(p, "Walk on windows", self.toggle(p, v["window_walk"]))
 
     def page_monsters(self, p):
         v = self.pet.v
