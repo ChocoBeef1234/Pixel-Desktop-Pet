@@ -66,6 +66,11 @@ Key ideas that span files:
   check. `self.ground` is the taskbar floor and `self.floor` is the surface the pet stands on
   now; `self.perch` is the window handle it stands on (or None). `track_perch()` rides along
   or calls `drop()`. Slimes stay on `self.ground`; the pet hops down to hunt them.
+- **Sound**: `chip_wav()` renders the `SFX` note lists into 8-bit WAV bytes at startup
+  (`sound_bank()`, rebuilt when `volume` changes). `DesktopPet.sfx(name)` plays one with
+  `winsound` (async, from memory). It stays silent while hidden, muted or asleep (except
+  `wake`), and soft sounds (`SFX_SOFT`) don't cut off one still playing. Call `self.sfx()`
+  at the event site to add a sound.
 - **Leveling**: XP lives in the `xp` setting. `level_from_xp()` derives the level, which adds
   max HP (`max_hp()`) and sword damage (`sword_damage()`). Kills within `COMBO_S` chain
   combos for bonus XP.

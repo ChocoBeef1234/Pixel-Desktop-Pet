@@ -213,6 +213,9 @@ class SettingsWindow(tk.Toplevel):
             p, v["activity"], [(a, a) for a in ("Calm", "Normal", "Playful")]))
         self.row(p, "Walk on windows", self.toggle(p, v["window_walk"]))
         self.row(p, "Speech bubbles", self.toggle(p, v["speech"]))
+        self.row(p, "Sound effects", self.toggle(p, v["sound"]))
+        self.row(p, "Volume", self.choice_bar(
+            p, v["volume"], [(a, a) for a in ("Low", "Medium", "High")]))
         self.row(p, "Break reminder", self.choice_bar(
             p, v["break_reminder"], [(0, "Off"), (30, "30m"), (45, "45m"), (60, "1h"),
                                      (90, "90m")]))
