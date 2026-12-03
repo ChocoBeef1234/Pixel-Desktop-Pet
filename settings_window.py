@@ -213,6 +213,9 @@ class SettingsWindow(tk.Toplevel):
             p, v["activity"], [(a, a) for a in ("Calm", "Normal", "Playful")]))
         self.row(p, "Walk on windows", self.toggle(p, v["window_walk"]))
         self.row(p, "Speech bubbles", self.toggle(p, v["speech"]))
+        self.row(p, "Focus timer", self.boxed(p, tk.Button, textvariable=self.pet.focus_label,
+                                              command=self.pet.toggle_focus, bg=PANEL,
+                                              padx=10, pady=2))
         self.row(p, "Break reminder", self.choice_bar(
             p, v["break_reminder"], [(0, "Off"), (30, "30m"), (45, "45m"), (60, "1h"),
                                      (90, "90m")]))
@@ -263,10 +266,11 @@ class SettingsWindow(tk.Toplevel):
         def refresh(*_):
             for (name, title), (_t, _h, got) in zip(names, self.pet.trophies()):
                 name.config(text=("* " if got else "- ") + title, fg=GOLD if got else DIM)
-            stats.set("%s    Best combo: x%d\nTimes petted: %d    Breaks taken: %d" % (
-                self.pet.ach_label(), v["best_combo"].get(), v["pets"].get(),
-                v["breaks"].get()))
-        for key in ("achievements", "best_combo", "pets", "breaks"):
+            stats.set("%s    Best combo: x%d    Times petted: %d\n"
+                      "Breaks taken: %d    Focus sessions: %d" % (
+                          self.pet.ach_label(), v["best_combo"].get(), v["pets"].get(),
+                          v["breaks"].get(), v["focus_sessions"].get()))
+        for key in ("achievements", "best_combo", "pets", "breaks", "focus_sessions"):
             self.watch(v[key], refresh)
 
     def page_system(self, p):

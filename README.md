@@ -20,8 +20,8 @@ hunts down slimes that drop in from time to time.
 - Floating damage numbers on every hit and a "+1" on every kill
 - Levels up from slime kills: quick kills chain into combos for bonus XP, and
   every level-up heals it fully. Higher levels add max HP and sword damage
-- 16 trophies to unlock (kill milestones, levels, combos, petting, climbing, King
-  Slimes and a few secret-ish ones). Each unlock pops up over your pet, and the
+- 19 trophies to unlock (kill milestones, levels, combos, petting, climbing, King
+  Slimes, focus sessions and a few secret-ish ones). Each unlock pops up over your pet, and the
   **Trophies** tab in Settings shows them all
 - Slimes fight back: they lunge at your character, which takes a hit or rolls
   out of the way. Run out of HP and it faints, then gets back up a bit later.
@@ -35,6 +35,10 @@ hunts down slimes that drop in from time to time.
   pounces when it's right above
 - Talks in little pixel speech bubbles: greets you, cheers kills, grumbles when it
   faints. Optional break reminder every 30-90 minutes of computer use
+- Focus timer: start a 15/25/50 minute session from the right-click menu or
+  Settings. A pixel countdown floats over your pet, slimes stay away and it sits
+  quietly with you (it pauses if you're away 5+ minutes). When time's up it
+  celebrates, gives XP, and counts down a 5-minute break
 - Quiet retro sound effects (sword swings, hits, slime pops, combos, level ups,
   petting...), generated in code with no audio files. Low/Medium/High volume or off
 - Gets out of the way: hides and pauses while a game, video or slideshow is
@@ -47,7 +51,7 @@ hunts down slimes that drop in from time to time.
   activity, window walking, speech bubbles, break reminder, spawn rate, max
   slimes, pet HP, start with Windows and more
 - Right-click menu for quick actions: settings, slimes defeated, level, trophies, jump,
-  nap, spawn monster, summon King Slime, quick toggles, quit
+  nap, focus timer, spawn monster, summon King Slime, quick toggles, quit
 - Remembers all your settings and progress: slimes and King Slimes defeated, level, trophies
 - Only one pet runs at a time; if something goes wrong, details go to `error.log`
 
@@ -72,10 +76,10 @@ right away.
 
 | Tab | What you can change |
 |---|---|
-| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, break reminder |
+| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, focus timer, break reminder |
 | Monsters | Monsters on/off, spawn rate, max at once, spawn one now, summon King Slime, slimes fight back, pet HP, slimes defeated (with reset), King Slimes defeated, level and XP |
-| Trophies | Every achievement (unlocked ones in gold), best combo and times petted |
-| System | Start with Windows, hide in fullscreen apps, quiet during calls, reset all settings (keeps your character and all progress: kills, level, trophies) |
+| Trophies | Every achievement (unlocked ones in gold; point at one to see how to get it), best combo, times petted, breaks taken and focus sessions |
+| System | Start with Windows, hide in fullscreen apps, quiet during calls, sound effects and volume, reset all settings (keeps your character and all progress: kills, level, trophies) |
 
 ## Credits
 The Settings window uses the [Silkscreen](https://github.com/googlefonts/silkscreen)

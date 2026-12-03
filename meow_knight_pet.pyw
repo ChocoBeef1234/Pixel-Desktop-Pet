@@ -68,6 +68,18 @@ ACTIVITY = {"Calm": 1.8, "Normal": 1.0, "Playful": 0.5}  # idle-time multiplier
 BREAK_CHOICES = (0, 30, 45, 60, 90)  # minutes of use between break reminders; 0 = off
 PET_HOVER_S = 1.0        # cursor resting on the pet this long counts as petting
 PET_COOLDOWN_S = 10      # between petting rewards (hearts, +1 HP)
+FOCUS_CHOICES = (15, 25, 50)   # focus timer lengths in minutes
+FOCUS_BREAK_S = 5 * 60         # break countdown after a finished focus session
+FOCUS_AWAY_S = 300             # away this long during focus pauses the timer
+
+
+def mmss(seconds):
+    """Countdown text: 1500 -> '25:00'; partial seconds round up so 0:00 means done."""
+    return "%02d:%02d" % divmod(max(0, math.ceil(seconds)), 60)
+
+
+assert [mmss(x) for x in (1500, 59.2, 0.4, 0, -3, 3000)] == \
+    ["25:00", "01:00", "00:01", "00:00", "00:00", "50:00"], "mmss self-check"
 
 # Things the pet says (speech bubbles)
 QUIPS = {
@@ -185,17 +197,19 @@ DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
             "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
             "achievements": "", "pets": 0, "best_combo": 0, "sound": False, "volume": "Low",
-            "boss_kills": 0, "home_time": "18:00", "breaks": 0, "meeting_mode": True}
+            "boss_kills": 0, "home_time": "18:00", "breaks": 0, "meeting_mode": True,
+            "focus_sessions": 0}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
           "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9),
-          "boss_kills": (0, 10 ** 9), "breaks": (0, 10 ** 9)}
+          "boss_kills": (0, 10 ** 9), "breaks": (0, 10 ** 9), "focus_sessions": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
            "break_reminder": list(BREAK_CHOICES), "volume": list(SFX_VOLUMES),
            "home_time": list(HOME_TIMES)}
 
 # Saved progress, kept by "Reset all settings"
-PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo", "boss_kills", "breaks")
+PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo", "boss_kills", "breaks",
+            "focus_sessions")
 
 # Leveling: XP from kills, quick kills chain into combos for bonus XP
 COMBO_S = 3.0            # a kill within this long of the last one extends the combo
@@ -240,6 +254,11 @@ ACHIEVEMENTS = [
     ("king10", "Kingslayer", "Defeat 10 King Slimes", lambda p: p.v["boss_kills"].get() >= 10),
     ("self_care", "Self Care", "Take 10 breaks when it reminds you",
      lambda p: p.v["breaks"].get() >= 10),
+    ("focus1", "Deep Work", "Finish a focus session", lambda p: p.v["focus_sessions"].get() >= 1),
+    ("focus10", "In the Zone", "Finish 10 focus sessions",
+     lambda p: p.v["focus_sessions"].get() >= 10),
+    ("focus50", "Focus Master", "Finish 50 focus sessions",
+     lambda p: p.v["focus_sessions"].get() >= 50),
 ]
 ACH_IDS = [a[0] for a in ACHIEVEMENTS]
 
@@ -747,7 +766,7 @@ class Bubble:
 
     def update(self, dt):
         self.t += dt
-        if self.t >= self.life:
+        if self.gone or self.t >= self.life:   # gone: destroyed early (focus start, hidden)
             self.destroy()
             return
         p = self.pet
@@ -761,6 +780,45 @@ class Bubble:
 
     def destroy(self):
         self.gone = True
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+
+
+class Clock:
+    """Small pixel countdown (mm:ss) floating above the pet's head during focus/break."""
+
+    def __init__(self, pet):
+        self.pet = pet
+        self.win = tk.Toplevel(pet.root)
+        make_overlay(self.win)
+        self.c = tk.Canvas(self.win, bg=KEY, highlightthickness=0, bd=0)
+        self.c.pack()
+        font = (pet.pixel_font, -16) if pet.pixel_font else ("Consolas", -14, "bold")
+        self.shadow = self.c.create_text(3, 3, text="00:00", anchor="nw", font=font,
+                                         fill="#140c1c")
+        self.tid = self.c.create_text(2, 2, text="00:00", anchor="nw", font=font)
+        _, _, x1, y1 = self.c.bbox(self.tid)
+        self.w, self.h = x1 + 4, y1 + 3
+        self.c.config(width=self.w, height=self.h)
+        self.last = self.last_geom = None
+
+    def update(self, text, color):
+        if (text, color) != self.last:
+            self.last = (text, color)
+            self.c.itemconfig(self.shadow, text=text)
+            self.c.itemconfig(self.tid, text=text, fill=color)
+        p = self.pet
+        left, _, right, _ = work_area()
+        x = min(max(p.x - self.w / 2, left), right - self.w)
+        y = p.feet_y - p.idle_h - 8 * p.u - self.h - (p.bubble.h if p.bubble else 0)
+        geom = "%dx%d+%d+%d" % (self.w, self.h, int(x), int(y))
+        if geom != self.last_geom:
+            self.win.geometry(geom)
+            self.last_geom = geom
+
+    def destroy(self):
         try:
             self.win.destroy()
         except tk.TclError:
@@ -1170,6 +1228,12 @@ class DesktopPet:
         self.settings_event = create_settings_event()
         self.sounds = sound_bank(self.v["volume"].get())
         self.sfx_bytes, self.sfx_end = b"", 0.0
+        self.focus_mode = None           # None, "focus" or "break"
+        self.focus_end = self.focus_seen = 0.0
+        self.focus_len = 0
+        self.clock = None
+        self.cheer = 0                   # happy jumps left after a finished session
+        self.focus_label = tk.StringVar(value="Focus 25 min")   # menu + Settings button
 
         self.build_menu()
         self.build_frames()
@@ -1327,7 +1391,8 @@ class DesktopPet:
             winsound.PlaySound(None, 0)          # stop whatever is playing
         if self.bubble:
             self.bubble.destroy()
-        for w in [self.root] + [o.win for o in self.monsters + self.popups + self.loot]:
+        for w in [self.root] + [o.win for o in self.monsters + self.popups + self.loot
+                                + ([self.clock] if self.clock else [])]:
             try:
                 w.withdraw() if hide else w.deiconify()
             except tk.TclError:
@@ -1349,6 +1414,13 @@ class DesktopPet:
         self.menu.add_cascade(label="Character", menu=self.char_menu)
         self.menu.add_command(label="Jump!", command=lambda: self.start_jump(0))
         self.menu.add_command(label="Take a nap", command=self.start_nap)
+        self.menu.add_command(label=self.focus_label.get(), command=self.toggle_focus)
+        self.focus_index = self.menu.index("end")
+        focus = tk.Menu(self.menu, tearoff=0)
+        for m in FOCUS_CHOICES:
+            focus.add_command(label="%d min" % m, command=lambda m=m: self.start_focus(m * 60))
+        self.menu.add_cascade(label="Focus...", menu=focus)
+        self.focus_menu_index = self.menu.index("end")
         self.menu.add_command(label="Spawn a monster", command=self.spawn_monster)
         self.menu.add_command(label="Summon King Slime", command=self.summon_boss)
         self.menu.add_checkbutton(label="Monsters appear", variable=self.v["monsters"])
@@ -1568,8 +1640,10 @@ class DesktopPet:
             pass                             # no audio device: stay silent
 
     def say(self, text, life=3.5, force=False, on_click=None):
-        """Speech bubble above the pet (force: show even with speech turned off)."""
-        if self.hidden or self.quiet() or not (force or self.v["speech"].get()):
+        """Speech bubble above the pet (force: show even with speech turned off).
+        Quiet in calls and while a focus session runs."""
+        if self.hidden or self.quiet() or self.focus_mode == "focus" or \
+                not (force or self.v["speech"].get()):
             return
         if text in QUIPS:
             text = random.choice(QUIPS[text])
@@ -1638,11 +1712,81 @@ class DesktopPet:
         moment = workday_moment(t, self.v["home_time"].get())
         key = (t.tm_yday, moment)
         if moment and key not in self.moments_done and user_idle_seconds() < 60 \
-                and not self.quiet():            # in a call: cheer once it's over
+                and not self.quiet() and self.focus_mode != "focus":  # cheer after
             self.moments_done.add(key)
             self.say(moment, life=6)
             if self.state in ("idle", "walk"):
                 self.start_jump(0)
+
+    # ---- focus timer ----------------------------------------------------- #
+    def toggle_focus(self):
+        if self.focus_mode:
+            self.stop_focus()
+        else:
+            self.start_focus(25 * 60)
+
+    def sync_focus_menu(self):
+        label = {"focus": "Stop focus", "break": "Skip break"}.get(self.focus_mode,
+                                                                   "Focus 25 min")
+        self.focus_label.set(label)
+        self.menu.entryconfig(self.focus_index, label=label)
+        self.menu.entryconfig(self.focus_menu_index,
+                              state="disabled" if self.focus_mode else "normal")
+
+    def start_focus(self, seconds, mode="focus"):
+        self.focus_mode, self.focus_len = mode, seconds
+        self.focus_seen = time.monotonic()
+        self.focus_end = self.focus_seen + seconds
+        if not self.clock:
+            self.clock = Clock(self)
+        if mode == "focus":
+            if self.bubble:
+                self.bubble.destroy()
+            for m in self.monsters:                # slimes poof away (no kill credit)
+                if not m.dead:
+                    m.dead = True
+                    m.burst(8)
+            if self.state in ("walk", "chase", "hunt", "guard", "attack"):
+                self.enter_idle()
+        self.sync_focus_menu()
+
+    def stop_focus(self):
+        self.focus_mode = None
+        if self.clock:
+            self.clock.destroy()
+            self.clock = None
+        self.sync_focus_menu()
+
+    def finish_focus(self):
+        self.v["focus_sessions"].set(self.v["focus_sessions"].get() + 1)
+        self.gain_xp(max(1, round(5 * self.focus_len / 1500)))   # 5 XP per 25 min
+        self.start_focus(FOCUS_BREAK_S, "break")
+        self.popup(self.x, self.feet_y - self.idle_h - 14 * self.u, "FOCUS DONE!", "#7dff8a",
+                   size=1.4, rise=50)
+        if self.state == "sleep":
+            self.start_wake()
+        self.cheer = 3
+        self.sfx("level")
+        self.say("Focus done! Take a 5-minute break?", life=7, force=True)
+
+    def update_focus(self):
+        if not self.focus_mode:
+            return
+        now = time.monotonic()
+        away = self.focus_mode == "focus" and user_idle_seconds() > FOCUS_AWAY_S
+        if away:                                   # paused: push the end back
+            self.focus_end += now - self.focus_seen
+        self.focus_seen = now
+        left = self.focus_end - now
+        if left <= 0:
+            if self.focus_mode == "focus":
+                self.finish_focus()
+            else:
+                self.stop_focus()
+                self.say("Back to it?", life=6, force=True)
+            return
+        color = "#a99cc0" if away else "#7dff8a" if self.focus_mode == "break" else "#f0e8ff"
+        self.clock.update(mmss(left), color)
 
     # ---- getting hurt ---------------------------------------------------- #
     def incoming_lunge(self, m):
@@ -1748,7 +1892,8 @@ class DesktopPet:
             self.say("kill")
 
     def update_monsters(self, dt):
-        if self.monsters_on.get() and user_idle_seconds() < AWAY_S:
+        if self.monsters_on.get() and self.focus_mode != "focus" and \
+                user_idle_seconds() < AWAY_S:
             self.spawn_timer -= dt
             if self.spawn_timer <= 0:
                 self.spawn_timer = random.uniform(*SPAWN_RATES[self.v["spawn_rate"].get()])
@@ -2054,6 +2199,10 @@ class DesktopPet:
         self.update_monsters(dt)
         self.track_perch()
         self.update_social(dt)
+        self.update_focus()
+        if self.cheer and self.state == "idle":    # focus done: happy jumps
+            self.cheer -= 1
+            self.start_jump(0)
         u = self.u
         st = self.state
 
@@ -2089,7 +2238,11 @@ class DesktopPet:
 
         if st == "idle":
             self.timer -= dt
-            if self.timer <= 0:
+            if self.timer <= 0 and self.focus_mode == "focus":
+                if random.random() < 0.3:          # sit calmly, now and then look around
+                    self.facing *= -1
+                self.enter_idle(4.0, 9.0)
+            elif self.timer <= 0:
                 self.choose_action()
 
         elif st == "walk":
