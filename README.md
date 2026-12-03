@@ -1,7 +1,8 @@
 # Pixel Desktop Pet
 
 A small character that lives on top of your Windows taskbar. It wanders, jumps,
-rolls, naps, and hunts down slimes that drop in from time to time.
+rolls, naps, climbs onto your windows, plays with your cursor, levels up, and
+hunts down slimes that drop in from time to time.
 **Bring your own character:** any sprite set can be the pet.
 
 ## Features
@@ -29,8 +30,10 @@ rolls, naps, and hunts down slimes that drop in from time to time.
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it
 - Pixel-art **Settings** window for everything: character, size, nap timer,
-  activity, spawn rate, max slimes, pet HP, start with Windows and more
-- Right-click menu for quick actions: settings, jump, nap, spawn monster, quit
+  activity, window walking, speech bubbles, break reminder, spawn rate, max
+  slimes, pet HP, start with Windows and more
+- Right-click menu for quick actions: settings, slimes defeated and level, jump,
+  nap, spawn monster, quick toggles, quit
 - Remembers all your settings, total slimes defeated and its level
 - Only one pet runs at a time; if something goes wrong, details go to `error.log`
 
@@ -55,9 +58,9 @@ right away.
 
 | Tab | What you can change |
 |---|---|
-| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, speech bubbles, break reminder |
-| Monsters | Monsters on/off, spawn rate, max at once, spawn one now, slimes fight back, pet HP, reset slime counter |
-| System | Start with Windows, hide in fullscreen apps, reset all settings |
+| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, break reminder |
+| Monsters | Monsters on/off, spawn rate, max at once, spawn one now, slimes fight back, pet HP, slimes defeated (with reset), level and XP |
+| System | Start with Windows, hide in fullscreen apps, reset all settings (keeps your character, slime count and level) |
 
 ## Credits
 The Settings window uses the [Silkscreen](https://github.com/googlefonts/silkscreen)
