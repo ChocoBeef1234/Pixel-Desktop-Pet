@@ -85,12 +85,16 @@ def greeting(hour):
 DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
-            "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0}
+            "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
+            "achievements": "", "pets": 0, "best_combo": 0}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
-          "xp": (0, 10 ** 9)}
+          "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
            "break_reminder": list(BREAK_CHOICES)}
+
+# Saved progress, kept by "Reset all settings"
+PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo")
 
 # Leveling: XP from kills, quick kills chain into combos for bonus XP
 COMBO_S = 3.0            # a kill within this long of the last one extends the combo
@@ -111,6 +115,39 @@ def level_from_xp(xp):
 
 assert [level_from_xp(x) for x in (0, 9, 10, 29, 30, 60)] == [1, 1, 2, 2, 3, 4]
 assert level_from_xp(10 ** 9) == LEVEL_CAP
+
+
+# Achievements: (id, title, how to get it, test). test(pet) is checked once a second;
+# None means the game unlocks it from an event (see unlock() calls).
+ACHIEVEMENTS = [
+    ("first_blood", "First Blood", "Defeat a slime", lambda p: p.v["kills"].get() >= 1),
+    ("slayer", "Slime Slayer", "Defeat 100 slimes", lambda p: p.v["kills"].get() >= 100),
+    ("legend", "Living Legend", "Defeat 1000 slimes", lambda p: p.v["kills"].get() >= 1000),
+    ("level5", "Getting Strong", "Reach level 5", lambda p: p.level() >= 5),
+    ("level10", "Veteran", "Reach level 10", lambda p: p.level() >= 10),
+    ("level25", "Champion", "Reach level 25", lambda p: p.level() >= 25),
+    ("combo3", "Triple Squish", "Get a 3-kill combo", lambda p: p.v["best_combo"].get() >= 3),
+    ("combo5", "Unstoppable", "Get a 5-kill combo", lambda p: p.v["best_combo"].get() >= 5),
+    ("pet1", "Head Pats", "Pet your pet", lambda p: p.v["pets"].get() >= 1),
+    ("pet50", "Best Friends", "Pet it 50 times", lambda p: p.v["pets"].get() >= 50),
+    ("climber", "Climber", "Stand on top of a window", lambda p: p.perch is not None),
+    ("faint", "Tis But a Scratch", "Faint in battle", lambda p: p.state == "fainted"),
+    ("night_owl", "Night Owl", "Keep it company after midnight",
+     lambda p: time.localtime().tm_hour < 4),
+    ("slam", "Air Mail", "Hurt a slime by throwing your pet at it", None),
+]
+ACH_IDS = [a[0] for a in ACHIEVEMENTS]
+
+
+def parse_achievements(text):
+    """The saved comma list -> known ids in list order (unknown/duplicate ids dropped)."""
+    got = set(text.split(","))
+    return [i for i in ACH_IDS if i in got]
+
+
+assert parse_achievements("slam,bogus,first_blood,slam") == ["first_blood", "slam"]
+assert parse_achievements("") == []
+assert len(set(ACH_IDS)) == len(ACH_IDS)
 
 
 # Slimes fighting back
@@ -841,6 +878,8 @@ class DesktopPet:
         self.v["size"].trace_add("write", lambda *_: self.build_frames())
         self.v["kills"].trace_add("write", lambda *_: self.menu.entryconfig(
             self.kills_index, label="Slimes defeated: %d" % self.v["kills"].get()))
+        self.v["achievements"].trace_add("write", lambda *_: self.menu.entryconfig(
+            self.ach_index, label=self.ach_label()))
         self.v["xp"].trace_add("write", lambda *_: self.menu.entryconfig(
             self.level_index, label=self.level_label()))
 
@@ -951,9 +990,9 @@ class DesktopPet:
         return 1 + (self.level() - 1) // 5
 
     def reset_settings(self):
-        """Back to defaults; keeps the chosen character, kill count and XP."""
+        """Back to defaults; keeps the chosen character and all progress."""
         for k, d in DEFAULTS.items():
-            if k not in ("character", "kills", "xp"):
+            if k not in ("character",) + PROGRESS:
                 self.v[k].set(d)
 
     def open_settings(self):
@@ -998,6 +1037,8 @@ class DesktopPet:
         self.kills_index = self.menu.index("end")
         self.menu.add_command(label=self.level_label(), state="disabled")
         self.level_index = self.menu.index("end")
+        self.menu.add_command(label=self.ach_label(), state="disabled")
+        self.ach_index = self.menu.index("end")
         self.menu.add_separator()
         self.char_menu = tk.Menu(self.menu, tearoff=0, postcommand=self.fill_char_menu)
         self.menu.add_cascade(label="Character", menu=self.char_menu)
@@ -1022,6 +1063,33 @@ class DesktopPet:
             return "Level %d (max)" % lv
         return "Level %d  (%d/%d XP)" % (lv, xp - xp_for_level(lv),
                                          xp_for_level(lv + 1) - xp_for_level(lv))
+
+    def ach_label(self):
+        return "Trophies: %d/%d" % (len(parse_achievements(self.v["achievements"].get())),
+                                    len(ACHIEVEMENTS))
+
+    # ---- achievements ---------------------------------------------------- #
+    def unlock(self, ach_id):
+        got = parse_achievements(self.v["achievements"].get())
+        if ach_id in got:
+            return
+        self.v["achievements"].set(",".join(parse_achievements(",".join(got + [ach_id]))))
+        title = next(a[1] for a in ACHIEVEMENTS if a[0] == ach_id)
+        self.popup(self.x, self.feet_y - self.idle_h - 30 * self.u, "TROPHY: " + title,
+                   "#ffd84a", size=1.1, rise=60)
+        self.say("Trophy unlocked: %s!" % title, life=4.5)
+
+    def trophies(self):
+        """[(title, how to get it, unlocked)] for the Settings window."""
+        got = set(parse_achievements(self.v["achievements"].get()))
+        return [(t, d, i in got) for i, t, d, _ in ACHIEVEMENTS]
+
+    def check_achievements(self):
+        got = set(parse_achievements(self.v["achievements"].get()))
+        for ach_id, _t, _d, test in ACHIEVEMENTS:
+            if ach_id not in got and test and test(self):
+                self.unlock(ach_id)
+                return      # one per check, so popups don't pile up
 
     def characters(self):
         """[(folder key, display name)] for menus and the Settings window."""
@@ -1168,6 +1236,7 @@ class DesktopPet:
         if self.hover_t >= PET_HOVER_S and time.monotonic() >= self.pet_ready_at:
             self.hover_t = 0.0
             self.pet_ready_at = time.monotonic() + PET_COOLDOWN_S
+            self.v["pets"].set(self.v["pets"].get() + 1)
             top = self.feet_y - self.idle_h
             for rise in (26, 36, 46):
                 self.popup(self.x, top, "\u2665", "#ff7ab0", rise=rise)
@@ -1250,12 +1319,15 @@ class DesktopPet:
                 hit_any = True
         if hit_any:
             self.popup(self.x, self.ground - 26 * self.u, "SLAM", "#ffb347", size=0.9)
+            self.unlock("slam")
 
     def on_monster_killed(self):
         self.v["kills"].set(self.v["kills"].get() + 1)   # traces update menu + save
         now = time.monotonic()
         self.combo = self.combo + 1 if now - self.last_kill <= COMBO_S else 1
         self.last_kill = now
+        if self.combo > self.v["best_combo"].get():
+            self.v["best_combo"].set(self.combo)
         head = self.feet_y - self.idle_h - 14 * self.u
         if self.combo >= 2:
             self.popup(self.x, head, "COMBO x%d" % self.combo, "#ffd84a",
@@ -1520,6 +1592,8 @@ class DesktopPet:
             self.next_fullscreen_check = now + 1.0
             self.set_hidden(self.v["hide_fullscreen"].get() and fullscreen_app_active())
             self.platforms = visible_windows() if self.v["window_walk"].get() else []
+            if not self.hidden:
+                self.check_achievements()
             if kernel32.WaitForSingleObject(ctypes.c_void_p(self.settings_event), 0) == 0:
                 self.open_settings()       # someone opened the app again
         try:

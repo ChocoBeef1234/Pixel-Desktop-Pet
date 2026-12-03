@@ -24,6 +24,7 @@ DIM = "#a99cc0"
 ON = "#2f7f46"
 ON_TEXT = "#c9f5d3"
 DANGER = "#9a3348"
+GOLD = "#ffd84a"
 PREVIEW = 104            # preview box size in px
 
 
@@ -66,7 +67,7 @@ class SettingsWindow(tk.Toplevel):
         body.pack(fill="both", expand=True, padx=16, pady=(6, 0))
         self.pages = {}
         for name, build in (("Pet", self.page_pet), ("Monsters", self.page_monsters),
-                            ("System", self.page_system)):
+                            ("Trophies", self.page_trophies), ("System", self.page_system)):
             self.choice(tabs, self.tab, name, name, command=self.show_page).pack(
                 side="left", padx=(0, 6))
             page = tk.Frame(body, bg=PANEL, highlightthickness=2, highlightbackground=EDGE,
@@ -236,6 +237,30 @@ class SettingsWindow(tk.Toplevel):
         self.watch(v["xp"], lambda *_: level.set(self.pet.level_label()))
         self.row(p, "Level", tk.Label(p, textvariable=level, font=self.font, bg=PANEL,
                                       fg=ON_TEXT))
+
+    def page_trophies(self, p):
+        v = self.pet.v
+        stats = tk.StringVar()
+        cells = []
+        for i, (title, how, _) in enumerate(self.pet.trophies()):
+            cell = tk.Frame(p, bg=PANEL)
+            cell.grid(row=1 + i // 2, column=i % 2, sticky="nw", padx=(0, 14), pady=3)
+            name = tk.Label(cell, font=self.font, bg=PANEL, anchor="w")
+            name.pack(anchor="w")
+            tk.Label(cell, text=how, font=self.font, bg=PANEL, fg=DIM, anchor="w",
+                     justify="left", wraplength=250).pack(anchor="w")
+            cells.append((name, title))
+
+        def refresh(*_):
+            for (name, title), (_t, _h, got) in zip(cells, self.pet.trophies()):
+                name.config(text=("* " if got else "- ") + title,
+                            fg=GOLD if got else DIM)
+            stats.set("Best combo: x%d    Times petted: %d    %s" % (
+                v["best_combo"].get(), v["pets"].get(), self.pet.ach_label()))
+        tk.Label(p, textvariable=stats, font=self.font, bg=PANEL, fg=ON_TEXT).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        for key in ("achievements", "best_combo", "pets"):
+            self.watch(v[key], refresh)
 
     def page_system(self, p):
         self.row(p, "Start with Windows", self.toggle(p, self.pet.startup_on,
