@@ -228,6 +228,7 @@ class SettingsWindow(tk.Toplevel):
             p, v["spawn_rate"], [(r, r) for r in ("Rare", "Normal", "Often")]))
         self.row(p, "Max at once", self.stepper(p, v["max_monsters"], 1, 6))
         self.row(p, "Spawn one now", self.button(p, "Spawn!", self.pet.spawn_monster))
+        self.row(p, "King Slime", self.button(p, "Summon!", self.pet.summon_boss))
         self.heading(p, "Fighting")
         self.row(p, "Slimes fight back", self.toggle(p, v["fight_back"]))
         self.row(p, "Pet HP", self.stepper(p, v["pet_hp"], 3, 10))
@@ -236,6 +237,8 @@ class SettingsWindow(tk.Toplevel):
                  width=6, anchor="e").pack(side="left", padx=(0, 8))
         self.button(kills, "Reset", self.reset_kills).pack(side="left")
         self.row(p, "Slimes defeated", kills)
+        self.row(p, "Kings defeated", tk.Label(p, textvariable=v["boss_kills"], font=self.font,
+                                               bg=PANEL, fg=ON_TEXT))
         level = tk.StringVar(value=self.pet.level_label())
         self.watch(v["xp"], lambda *_: level.set(self.pet.level_label()))
         self.row(p, "Level", tk.Label(p, textvariable=level, font=self.font, bg=PANEL,
@@ -330,7 +333,7 @@ class SettingsWindow(tk.Toplevel):
     def reset_all(self):
         if messagebox.askyesno("Reset all settings",
                                "Put every setting back to its default?\n\n"
-                               "Your character, slime count and level stay.", parent=self):
+                               "Your character and all progress stay.", parent=self):
             self.pet.reset_settings()
 
     def close(self):

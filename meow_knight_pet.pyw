@@ -148,15 +148,17 @@ DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
             "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
-            "achievements": "", "pets": 0, "best_combo": 0, "sound": True, "volume": "Low"}
+            "achievements": "", "pets": 0, "best_combo": 0, "sound": True, "volume": "Low",
+            "boss_kills": 0}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
-          "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9)}
+          "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9),
+          "boss_kills": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY),
            "break_reminder": list(BREAK_CHOICES), "volume": list(SFX_VOLUMES)}
 
 # Saved progress, kept by "Reset all settings"
-PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo")
+PROGRESS = ("kills", "xp", "achievements", "pets", "best_combo", "boss_kills")
 
 # Leveling: XP from kills, quick kills chain into combos for bonus XP
 COMBO_S = 3.0            # a kill within this long of the last one extends the combo
@@ -197,6 +199,8 @@ ACHIEVEMENTS = [
     ("night_owl", "Night Owl", "Keep it company after midnight",
      lambda p: time.localtime().tm_hour < 4),
     ("slam", "Air Mail", "Hurt a slime by throwing your pet at it", None),
+    ("king", "Regicide", "Defeat a King Slime", lambda p: p.v["boss_kills"].get() >= 1),
+    ("king10", "Kingslayer", "Defeat 10 King Slimes", lambda p: p.v["boss_kills"].get() >= 10),
 ]
 ACH_IDS = [a[0] for a in ACHIEVEMENTS]
 
@@ -222,6 +226,19 @@ GUARD_S = (0.5, 1.1)     # pet's pause between sword swings (gives slimes an ope
 LUNGE_RANGE = 70         # in movement units (* u)
 GRAVITY = 2200           # px/s^2 for the falling pet
 TOP_MARGIN = 40          # window tops closer than this to the screen top aren't platforms
+
+# King Slime boss and loot
+BOSS_EVERY = 25          # kills between automatic King Slime arrivals
+LOOT_CHANCE = 0.2        # chance a slime drops a treat (the boss always does)
+LOOT_LIFE_S = 20
+LOOT_MAX = 4
+
+
+def boss_hp(level):
+    return 8 + 2 * level
+
+
+assert [boss_hp(n) for n in (1, 10)] == [10, 28]
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -493,22 +510,65 @@ SLIME_VARIANTS = [
 ]
 
 
+# King Slime's crown, stacked on top of SLIME_ART (same width)
+CROWN_ART = [
+    "...y..yy..y...",
+    "...yy.yy.yy...",
+    "...yyyyyyyy...",
+    "...yryyyyryd..",
+    "...dddddddd...",
+]
+GOLD = {"y": "#ffd84a", "d": "#b8861a", "r": "#e0304a", "w": "#ffffff"}
+# Loot treats: (art, palette)
+LOOT_ART = {
+    "heart": ([".rr.rr.",
+               "rwrrrrr",
+               "rrrrrrr",
+               ".rrrrr.",
+               "..rrr..",
+               "...r..."], {"r": "#ff5a7a", "w": "#ffd0d8"}),
+    "star": (["...y...",
+              "..yyy..",
+              "yyywyyy",
+              ".yyyyy.",
+              "..yyy..",
+              ".yy.yy.",
+              ".y...y."], {"y": "#8fd8ff", "w": "#ffffff"}),
+    "gold": (["...y...",
+              "..yyy..",
+              "yyywyyy",
+              ".yyyyy.",
+              "..ydy..",
+              ".yd.dy.",
+              ".y...y."], GOLD),
+}
+assert {len(r) for r in CROWN_ART} == {len(SLIME_ART[0])}
+assert all(len({len(r) for r in art}) == 1 for art, _ in LOOT_ART.values())
+
+
 def _hex(c):
     return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
 
 
-def slime_image(colors):
-    outline, body, shade, hi = colors
-    pal = {"o": outline, "b": body, "l": shade, "h": hi,
-           "w": "#ffffff", "k": "#1a1020"}
-    w, h = len(SLIME_ART[0]), len(SLIME_ART)
+def pixel_image(art, pal):
+    """Rows of palette letters -> RGBA image ('.' or unknown letters are clear)."""
+    w, h = len(art[0]), len(art)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     px = img.load()
-    for y, row in enumerate(SLIME_ART):
+    for y, row in enumerate(art):
         for x, ch in enumerate(row.ljust(w, ".")):
             if ch in pal:
                 px[x, y] = _hex(pal[ch]) + (255,)
     return img
+
+
+def slime_image(colors, crown=False):
+    outline, body, shade, hi = colors
+    pal = {"o": outline, "b": body, "l": shade, "h": hi,
+           "w": "#ffffff", "k": "#1a1020"}
+    if crown:
+        return pixel_image(CROWN_ART + SLIME_ART, dict(pal, **GOLD))
+    return pixel_image(SLIME_ART, pal)
 
 
 class Popup:
@@ -614,11 +674,15 @@ class Bubble:
 
 
 class Slime:
-    def __init__(self, pet, x, big=None, colors=None, hp=None, feet_y=None):
+    def __init__(self, pet, x, big=None, colors=None, hp=None, feet_y=None, boss=False):
         self.pet = pet
         self.colors = colors or random.choice(SLIME_VARIANTS)
-        self.big = (random.random() < 0.25) if big is None else big
-        self.hp = hp if hp is not None else (4 if self.big else 2)
+        self.boss = boss                   # King Slime: huge, crowned, own HP bar
+        self.spat = False                  # boss already spat out its minions
+        self.big = (random.random() < 0.25) if big is None and not boss else bool(big)
+        self.hp = hp if hp is not None else (boss_hp(pet.level()) if boss
+                                             else 4 if self.big else 2)
+        self.max_hp = self.hp
         self.x = float(x)
         # Normal spawns drop in from above; split children start where told.
         self.feet_y = feet_y if feet_y is not None else pet.ground - random.uniform(220, 380)
@@ -644,12 +708,17 @@ class Slime:
         self.canvas = tk.Canvas(self.win, bg=KEY, highlightthickness=0, bd=0)
         self.canvas.pack()
         self.img_id = self.canvas.create_image(0, 0, anchor="nw")
+        if boss:
+            self.bar_bg = self.canvas.create_rectangle(0, 0, 0, 0, fill="#140c1c",
+                                                       outline="#cfc6e0", tags="bar")
+            self.bar_fg = self.canvas.create_rectangle(0, 0, 0, 0, fill="#ff5a5a", width=0,
+                                                       tags="bar")
         self.canvas.bind("<Button-1>", self.on_click)
         self.build()
 
     def build(self):
-        s = max(1, round(self.pet.u * (1.5 if self.big else 1.0)))
-        base = slime_image(self.colors)
+        s = max(1, round(self.pet.u * (2.2 if self.boss else 1.5 if self.big else 1.0)))
+        base = slime_image(self.colors, crown=self.boss)
         w, h = base.size
         white = Image.new("RGBA", base.size, (255, 255, 255, 255))
         white.putalpha(base.getchannel("A"))
@@ -683,7 +752,7 @@ class Slime:
     def lunge(self, dist):
         """Jump so as to land right on the pet's current spot."""
         u = self.pet.u
-        vy = 110 * u
+        vy = (140 if self.boss else 110) * u
         flight = 2 * vy / 1500.0
         self.vy = -vy
         self.vx = dist / flight
@@ -709,7 +778,7 @@ class Slime:
         winding_up = self.lunge_planned and self.crouch > 0 and not self.airborne
         if winding_up and self.hp > 0:
             return          # committed to its lunge: takes the hit without flinching
-        push = 1.0 + 0.4 * (damage - 1)
+        push = (1.0 + 0.4 * (damage - 1)) * (0.4 if self.boss else 1.0)
         self.vx = direction * 55 * u * push
         self.vy = -55 * u * push
         self.airborne = True
@@ -718,18 +787,27 @@ class Slime:
         self.revenge = True
         if self.hp <= 0:
             self.die()
+        elif self.boss and not self.spat and self.hp <= self.max_hp / 2:
+            self.spat = True
+            self.spawn_children()
+            self.pet.popup(self.x, self.top_y() - 4 * u, "BLEGH!", "#8fd8ff", size=0.9)
         elif self.big and self.hp <= 2:
             self.split()
 
     def die(self):
         self.dead = True
-        self.pet.on_monster_killed()
+        self.pet.on_monster_killed(self)
         self.pet.popup(self.x, self.top_y() - 6 * self.pet.u, "+1", "#7dff8a", rise=40)
-        self.burst(14 if self.big else 10)
+        self.burst(24 if self.boss else 14 if self.big else 10)
 
     def split(self):
         """Big slime pops into two small 1-HP slimes that jump apart."""
         self.dead = True
+        self.spawn_children()
+        self.pet.popup(self.x, self.top_y() - 4 * self.pet.u, "SPLIT!", "#8fd8ff", size=0.9)
+        self.burst(8)
+
+    def spawn_children(self):
         u = self.pet.u
         for direction in (-1, 1):
             child = Slime(self.pet, self.x + direction * self.half_w * 0.5,
@@ -739,11 +817,10 @@ class Slime:
             child.vy = -random.uniform(110, 140) * u
             child.flash = 0.1
             self.pet.add_monster(child)
-        self.pet.popup(self.x, self.top_y() - 4 * u, "SPLIT!", "#8fd8ff", size=0.9)
-        self.burst(8)
 
     def burst(self, count):
         self.canvas.itemconfig(self.img_id, state="hidden")
+        self.canvas.delete("bar")
         cx, cy = self.cw / 2, self.ch - self.body_h / 2
         colors = [self.colors[1], self.colors[2], self.colors[3], "#ffffff"]
         for _ in range(count):
@@ -791,7 +868,7 @@ class Slime:
                 self.airborne = False
                 self.landed = True
                 self.vx = self.vy = 0.0
-                self.squash = 0.14
+                self.squash = 0.3 if self.boss else 0.14   # the King lands heavy
                 if self.attacking:
                     self.attacking = False
                     self.pet.slime_landed(self)
@@ -809,7 +886,7 @@ class Slime:
                         direction = 1 if dist > 0 else -1     # creep toward the hero
                     else:
                         direction = random.choice((-1, 1))
-                    self.vx = direction * random.uniform(25, 45) * u
+                    self.vx = direction * random.uniform(25, 45) * u * (0.6 if self.boss else 1)
                     self.vy = -random.uniform(90, 130) * u
                     self.airborne = True
                 self.lunge_planned = False
@@ -844,11 +921,69 @@ class Slime:
         photo, (w, h) = self.frames[key]
         self.canvas.itemconfig(self.img_id, image=photo)
         self.canvas.coords(self.img_id, (self.cw - w) / 2, self.ch - h)
+        if self.boss:
+            bw, bh = self.half_w * 1.6, max(3, self.px_scale)
+            x0, y0 = (self.cw - bw) / 2, self.ch - self.body_h * 1.3 - bh
+            self.canvas.coords(self.bar_bg, x0 - 1, y0 - 1, x0 + bw + 1, y0 + bh + 1)
+            self.canvas.coords(self.bar_fg, x0, y0, x0 + bw * max(0, self.hp) / self.max_hp,
+                               y0 + bh)
         geom = "%dx%d+%d+%d" % (self.cw, self.ch, int(self.x - self.cw / 2),
                                 int(self.feet_y - self.ch))
         if geom != self.last_geom:
             self.win.geometry(geom)
             self.last_geom = geom
+
+
+class Loot:
+    """A treat a slime dropped: pops out, falls to the taskbar and bobs until the
+    pet walks over it (or it's clicked). Vanishes after LOOT_LIFE_S."""
+
+    def __init__(self, pet, x, y, kind):
+        self.pet, self.kind = pet, kind
+        self.x, self.y = float(x), float(y)
+        self.vx, self.vy = random.uniform(-40, 40) * pet.u, -90 * pet.u
+        self.t, self.landed, self.gone = 0.0, False, False
+        art, pal = LOOT_ART[kind]
+        s = max(1, round(pet.u))
+        img = pixel_image(art, pal)
+        self.photo = key_photo(img.resize((img.width * s, img.height * s), Image.NEAREST))
+        self.w, self.h = img.width * s, img.height * s
+        self.half_w = self.w / 2
+        self.win = tk.Toplevel(pet.root)
+        make_overlay(self.win)
+        c = tk.Canvas(self.win, width=self.w, height=self.h, bg=KEY,
+                      highlightthickness=0, bd=0, cursor="hand2")
+        c.pack()
+        c.create_image(0, 0, image=self.photo, anchor="nw")
+        c.bind("<Button-1>", lambda _e: pet.collect(self))
+        if pet.hidden:
+            self.win.withdraw()
+        self.update(0)
+
+    def update(self, dt):
+        self.t += dt
+        if self.t >= LOOT_LIFE_S:
+            self.destroy()
+            return
+        ground = self.pet.ground
+        if not self.landed:
+            self.vy += 1500 * dt
+            self.x += self.vx * dt
+            self.y += self.vy * dt
+            if self.y >= ground:
+                self.y, self.landed = ground, True
+        left, _, right, _ = work_area()
+        self.x = min(max(self.x, left + self.pet.half_w), right - self.pet.half_w)
+        bob = math.sin(self.t * 4) * 2 * self.pet.u if self.landed else 0
+        y = min(self.y, ground) - self.h - 2 * self.pet.u + bob
+        self.win.geometry("%dx%d+%d+%d" % (self.w, self.h, int(self.x - self.half_w), int(y)))
+
+    def destroy(self):
+        self.gone = True
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -917,6 +1052,7 @@ class DesktopPet:
 
         self.monsters = []
         self.popups = []
+        self.loot = []
         from settings_window import pixel_font_family
         self.pixel_font = pixel_font_family()
         self.bubble = None
@@ -1091,7 +1227,7 @@ class DesktopPet:
             winsound.PlaySound(None, 0)          # stop whatever is playing
         if self.bubble:
             self.bubble.destroy()
-        for w in [self.root] + [m.win for m in self.monsters] + [p.win for p in self.popups]:
+        for w in [self.root] + [o.win for o in self.monsters + self.popups + self.loot]:
             try:
                 w.withdraw() if hide else w.deiconify()
             except tk.TclError:
@@ -1114,6 +1250,7 @@ class DesktopPet:
         self.menu.add_command(label="Jump!", command=lambda: self.start_jump(0))
         self.menu.add_command(label="Take a nap", command=self.start_nap)
         self.menu.add_command(label="Spawn a monster", command=self.spawn_monster)
+        self.menu.add_command(label="Summon King Slime", command=self.summon_boss)
         self.menu.add_checkbutton(label="Monsters appear", variable=self.v["monsters"])
         self.menu.add_checkbutton(label="Slimes fight back", variable=self.v["fight_back"])
         self.menu.add_checkbutton(label="Walk on windows", variable=self.v["window_walk"])
@@ -1266,16 +1403,41 @@ class DesktopPet:
         live = self.live_monsters()
         return min(live, key=lambda m: abs(m.x - self.x)) if live else None
 
-    def spawn_monster(self):
+    def spawn_monster(self, boss=False):
         left, _, right, _ = work_area()
         x = random.uniform(left + 80, right - 80)
         for _ in range(12):  # prefer somewhere not right on top of the hero
             if abs(x - self.x) > 250:
                 break
             x = random.uniform(left + 80, right - 80)
-        self.add_monster(Slime(self, x))
+        self.add_monster(Slime(self, x, boss=boss))
+        if boss:
+            self.popup(x, self.ground - 60 * self.u, "KING SLIME!", "#ffd84a", size=1.5, rise=40)
         if self.state == "sleep" and self.nap_until:   # casual nap -> wake up
             self.start_wake()
+
+    def summon_boss(self):
+        if not any(m.boss and not m.dead for m in self.monsters):   # one King at a time
+            self.spawn_monster(boss=True)
+
+    def drop_loot(self, x, y, kind):
+        while len(self.loot) >= LOOT_MAX:
+            self.loot.pop(0).destroy()
+        self.loot.append(Loot(self, x, y, kind))
+
+    def collect(self, item):
+        if item.gone:
+            return
+        item.destroy()
+        head = self.feet_y - self.idle_h - 8 * self.u
+        if item.kind == "heart":
+            self.hp = min(self.max_hp(), self.hp + 1)
+            self.hp_show_until = time.monotonic() + 3
+            self.popup(self.x, head, "+1 HP", "#ff7ab0")
+        else:
+            xp = 10 if item.kind == "gold" else 3
+            self.popup(self.x, head, "+%d XP" % xp, "#ffd84a")
+            self.gain_xp(xp)
 
     def add_monster(self, m):
         self.monsters.append(m)
@@ -1364,13 +1526,13 @@ class DesktopPet:
                 and self.fight_back.get():
             direction = -1 if dx > 0 else 1
             m.bounce_off(-direction)
-            self.take_hit(direction)
+            self.take_hit(direction, 2 if m.boss else 1)
 
-    def take_hit(self, direction):
-        self.hp -= 1
+    def take_hit(self, direction, damage=1):
+        self.hp -= damage
         self.invuln = INVULN_S
         self.hp_show_until = time.monotonic() + 3
-        self.popup(self.x, self.feet_y - self.idle_h - 8 * self.u, "-1", "#ff5a5a")
+        self.popup(self.x, self.feet_y - self.idle_h - 8 * self.u, "-%d" % damage, "#ff5a5a")
         self.canvas.itemconfig(self.z_id, text="")
         if self.hp <= 0:
             self.hp = 0
@@ -1414,8 +1576,18 @@ class DesktopPet:
             self.unlock("slam")
             self.sfx("slam")
 
-    def on_monster_killed(self):
-        self.v["kills"].set(self.v["kills"].get() + 1)   # traces update menu + save
+    def on_monster_killed(self, m):
+        kills = self.v["kills"].get() + 1
+        self.v["kills"].set(kills)                        # traces update menu + save
+        if m.boss or random.random() < LOOT_CHANCE:
+            self.drop_loot(m.x, m.top_y(), "gold" if m.boss else
+                           random.choice(("heart", "star")))
+        if m.boss:
+            self.v["boss_kills"].set(self.v["boss_kills"].get() + 1)
+            self.popup(m.x, m.top_y() - 20 * self.u, "VICTORY!", "#ffd84a", size=1.6, rise=50)
+            self.gain_xp(15 + self.level())
+        elif kills % BOSS_EVERY == 0 and self.monsters_on.get():
+            self.root.after(1500, self.summon_boss)
         now = time.monotonic()
         self.combo = self.combo + 1 if now - self.last_kill <= COMBO_S else 1
         self.last_kill = now
@@ -1455,6 +1627,12 @@ class DesktopPet:
         for p in self.popups:
             p.update(dt)
         self.popups = [p for p in self.popups if not p.gone]
+        on_ground = self.feet_y >= self.ground - 2 and not self.perch and             self.state not in ("held", "fainted", "sleep")
+        for item in self.loot:
+            item.update(dt)
+            if on_ground and item.landed and not item.gone and                     abs(item.x - self.x) <= self.half_w + item.half_w:
+                self.collect(item)
+        self.loot = [item for item in self.loot if not item.gone]
         if self.bubble:
             self.bubble.update(dt)
             if self.bubble.gone:
@@ -1736,6 +1914,15 @@ class DesktopPet:
         if st in ("idle", "walk", "chase") and self.live_monsters():
             self.enter_hunt()
             st = self.state
+        elif st in ("idle", "walk") and not self.perch:
+            treat = min((i for i in self.loot if i.landed),
+                        key=lambda i: abs(i.x - self.x), default=None)
+            if treat and (st == "idle" or self.target_x != treat.x):   # go pick it up
+                self.target_x = treat.x
+                self.facing = 1 if treat.x > self.x else -1
+                self.set_state("walk")
+                self.play("run", loop=True)
+                st = self.state
 
         if st == "idle":
             self.timer -= dt

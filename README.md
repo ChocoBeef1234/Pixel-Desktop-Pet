@@ -12,6 +12,11 @@ hunts down slimes that drop in from time to time.
 - Drag the character to pick it up, release to drop or toss it
 - Throw the character at slimes: a hard landing next to one deals damage
 - Big slimes split into two small slimes when they're down to half health
+- Every 25 kills a crowned **King Slime** drops in: tons of HP (more at higher levels),
+  its own health bar, harder lunges, and it spits out two slimes at half health.
+  Beat it for big XP. Summon one any time from the right-click menu or Settings
+- Slimes sometimes drop treats (a heart heals 1 HP, a star gives XP; the King always
+  drops a golden star). Your character walks over to grab them, or click one
 - Floating damage numbers on every hit and a "+1" on every kill
 - Levels up from slime kills: quick kills chain into combos for bonus XP, and
   every level-up heals it fully. Higher levels add max HP and sword damage
@@ -35,8 +40,8 @@ hunts down slimes that drop in from time to time.
   activity, window walking, speech bubbles, break reminder, spawn rate, max
   slimes, pet HP, start with Windows and more
 - Right-click menu for quick actions: settings, slimes defeated and level, jump,
-  nap, spawn monster, quick toggles, quit
-- Remembers all your settings, total slimes defeated and its level
+  nap, spawn monster, summon King Slime, quick toggles, quit
+- Remembers all your settings, total slimes and King Slimes defeated and its level
 - Only one pet runs at a time; if something goes wrong, details go to `error.log`
 
 ## Requirements
@@ -61,8 +66,9 @@ right away.
 | Tab | What you can change |
 |---|---|
 | Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, break reminder |
-| Monsters | Monsters on/off, spawn rate, max at once, spawn one now, slimes fight back, pet HP, slimes defeated (with reset), level and XP |
-| System | Start with Windows, hide in fullscreen apps, reset all settings (keeps your character, slime count and level) |
+| Monsters | Monsters on/off, spawn rate, max at once, spawn one now, summon King Slime, slimes fight back, pet HP, slimes defeated (with reset), King Slimes defeated, level and XP |
+| Trophies | Every achievement (unlocked ones in gold), best combo and times petted |
+| System | Start with Windows, hide in fullscreen apps, reset all settings (keeps your character and all progress: kills, level, trophies) |
 
 ## Credits
 The Settings window uses the [Silkscreen](https://github.com/googlefonts/silkscreen)

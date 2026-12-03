@@ -104,3 +104,6 @@ Key ideas that span files:
   README's "Add your own character" section, when slicing or manifest behavior changes.
 - Slimes are drawn in code (`SLIME_ART` + `SLIME_VARIANTS`) and need no image files. The same
   palette sets the Settings window colors.
+- The King Slime boss (`Slime(boss=True)`, `summon_boss()`, every `BOSS_EVERY` kills) adds
+  `CROWN_ART` on top; loot treats (`Loot`, `LOOT_ART`) drop in `on_monster_killed(m)`.
+  `boss_kills` counts boss wins.
