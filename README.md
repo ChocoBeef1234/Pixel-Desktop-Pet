@@ -21,6 +21,11 @@ rolls, naps, and hunts down slimes that drop in from time to time.
   window, rides along when you move it, and drops down when you close or
   minimize it (or when it walks off the edge). Toggle with **Walk on windows**.
 - Falls asleep when you're away from the computer, wakes when you return
+- Pet it: rest the cursor on your character for a second to get hearts (and +1 HP if hurt)
+- Plays with your cursor: now and then it chases the mouse along the taskbar and
+  pounces when it's right above
+- Talks in little pixel speech bubbles: greets you, cheers kills, grumbles when it
+  faints. Optional break reminder every 30-90 minutes of computer use
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it
 - Pixel-art **Settings** window for everything: character, size, nap timer,
@@ -50,7 +55,7 @@ right away.
 
 | Tab | What you can change |
 |---|---|
-| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity |
+| Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, speech bubbles, break reminder |
 | Monsters | Monsters on/off, spawn rate, max at once, spawn one now, slimes fight back, pet HP, reset slime counter |
 | System | Start with Windows, hide in fullscreen apps, reset all settings |
 

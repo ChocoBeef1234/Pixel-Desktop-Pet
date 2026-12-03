@@ -211,6 +211,10 @@ class SettingsWindow(tk.Toplevel):
         self.row(p, "Activity", self.choice_bar(
             p, v["activity"], [(a, a) for a in ("Calm", "Normal", "Playful")]))
         self.row(p, "Walk on windows", self.toggle(p, v["window_walk"]))
+        self.row(p, "Speech bubbles", self.toggle(p, v["speech"]))
+        self.row(p, "Break reminder", self.choice_bar(
+            p, v["break_reminder"], [(0, "Off"), (30, "30m"), (45, "45m"), (60, "1h"),
+                                     (90, "90m")]))
 
     def page_monsters(self, p):
         v = self.pet.v
