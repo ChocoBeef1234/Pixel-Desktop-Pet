@@ -185,7 +185,7 @@ DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
             "xp": 0, "window_walk": True, "speech": True, "break_reminder": 0,
             "achievements": "", "pets": 0, "best_combo": 0, "sound": False, "volume": "Low",
-            "boss_kills": 0, "home_time": "18:00", "breaks": 0}
+            "boss_kills": 0, "home_time": "18:00", "breaks": 0, "meeting_mode": True}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
           "xp": (0, 10 ** 9), "pets": (0, 10 ** 9), "best_combo": (0, 10 ** 9),
           "boss_kills": (0, 10 ** 9), "breaks": (0, 10 ** 9)}
@@ -405,6 +405,58 @@ def fullscreen_app_active():
     except Exception:
         return False
     return state.value in (2, 3, 4)  # QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+
+
+CALL_MAX_H = 12          # older "still in use" entries are stale (app crashed or updated)
+
+
+def device_in_use(pairs, now):
+    """(LastUsedTimeStart, LastUsedTimeStop) FILETIMEs per app: started recently and
+    not stopped = in use now."""
+    oldest = max(0, now - CALL_MAX_H * 3600 * 10 ** 7)
+    return any(start > oldest and not stop for start, stop in pairs)
+
+
+_h = 3600 * 10 ** 7
+assert device_in_use([(5 * _h, 9 * _h), (7 * _h, 0)], 8 * _h), "device_in_use self-check"
+assert not device_in_use([(5 * _h, 9 * _h), (0, 0)], 8 * _h)
+assert not device_in_use([(1 * _h, 0)], 20 * _h), "stale entries ignored"
+
+CONSENT_STORE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
+
+
+def _usage_times(key):
+    """Yield (start, stop) for every app under a ConsentStore device key."""
+    i = 0
+    while True:
+        try:
+            name = winreg.EnumKey(key, i)
+        except OSError:
+            return
+        i += 1
+        try:
+            with winreg.OpenKey(key, name) as sub:
+                if name == "NonPackaged":           # desktop apps live one level down
+                    yield from _usage_times(sub)
+                    continue
+                yield (winreg.QueryValueEx(sub, "LastUsedTimeStart")[0],
+                       winreg.QueryValueEx(sub, "LastUsedTimeStop")[0])
+        except OSError:
+            continue                                # missing value or no permission
+
+
+def call_active():
+    """True while any app is using the microphone or webcam (a call or meeting)."""
+    for device in ("microphone", "webcam"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                CONSENT_STORE + "\\" + device) as key:
+                now = int((time.time() + 11644473600) * 10 ** 7)   # as a FILETIME
+                if device_in_use(list(_usage_times(key)), now):
+                    return True
+        except OSError:
+            continue
+    return False
 
 
 def already_running():
@@ -1112,6 +1164,8 @@ class DesktopPet:
         if self.startup_on.get():
             self.toggle_startup()      # refresh the path in case the folder moved
         self.hidden = False
+        self.in_meeting = self.was_quiet = False
+        self.dnd = tk.BooleanVar(value=False)   # manual "Do not disturb", not saved
         self.next_fullscreen_check = 0.0
         self.settings_event = create_settings_event()
         self.sounds = sound_bank(self.v["volume"].get())
@@ -1301,6 +1355,7 @@ class DesktopPet:
         self.menu.add_checkbutton(label="Slimes fight back", variable=self.v["fight_back"])
         self.menu.add_checkbutton(label="Walk on windows", variable=self.v["window_walk"])
         self.menu.add_checkbutton(label="Sound", variable=self.v["sound"])
+        self.menu.add_checkbutton(label="Do not disturb", variable=self.dnd)
         size = tk.Menu(self.menu, tearoff=0)
         for label, _ in SIZES:
             size.add_radiobutton(label=label, variable=self.v["size"], value=label)
@@ -1450,6 +1505,8 @@ class DesktopPet:
         return min(live, key=lambda m: abs(m.x - self.x)) if live else None
 
     def spawn_monster(self, boss=False):
+        if self.quiet():
+            return
         left, _, right, _ = work_area()
         x = random.uniform(left + 80, right - 80)
         for _ in range(12):  # prefer somewhere not right on top of the hero
@@ -1496,7 +1553,7 @@ class DesktopPet:
     def sfx(self, name):
         """Play a sound effect (never while hidden, muted, or asleep unless waking)."""
         now = time.monotonic()
-        if self.hidden or not self.v["sound"].get() or \
+        if self.hidden or self.quiet() or not self.v["sound"].get() or \
                 (self.state == "sleep" and name != "wake") or \
                 (name in SFX_SOFT and now < self.sfx_end):
             return
@@ -1512,7 +1569,7 @@ class DesktopPet:
 
     def say(self, text, life=3.5, force=False, on_click=None):
         """Speech bubble above the pet (force: show even with speech turned off)."""
-        if self.hidden or not (force or self.v["speech"].get()):
+        if self.hidden or self.quiet() or not (force or self.v["speech"].get()):
             return
         if text in QUIPS:
             text = random.choice(QUIPS[text])
@@ -1561,7 +1618,7 @@ class DesktopPet:
         elif idle < 60:
             self.active_s += dt
         every = self.v["break_reminder"].get() * 60
-        if every and self.active_s >= every:
+        if every and self.active_s >= every and not self.quiet():   # postponed in calls
             self.active_s = 0.0
             self.say(random.choice(QUIPS["break"]) + "\n(click me when done)", life=30,
                      force=True, on_click=self.break_done)
@@ -1580,7 +1637,8 @@ class DesktopPet:
         t = time.localtime()
         moment = workday_moment(t, self.v["home_time"].get())
         key = (t.tm_yday, moment)
-        if moment and key not in self.moments_done and user_idle_seconds() < 60:
+        if moment and key not in self.moments_done and user_idle_seconds() < 60 \
+                and not self.quiet():            # in a call: cheer once it's over
             self.moments_done.add(key)
             self.say(moment, life=6)
             if self.state in ("idle", "walk"):
@@ -1763,6 +1821,8 @@ class DesktopPet:
         if self.perch is None and left <= cx <= right and \
                 self.ground - 160 * self.u / 3 <= cy <= self.ground + 60:
             actions.append(("chase", 6))   # cursor is down by the taskbar: play with it
+        if self.quiet():
+            actions = [a for a in actions if a[0] in ("walk", "idle", "nap")]
         pick = random.choices([a for a, _ in actions],
                               weights=[w for _, w in actions])[0]
         if pick == "walk":
@@ -1937,6 +1997,28 @@ class DesktopPet:
             self.menu.grab_release()
 
     # ---- main loop ------------------------------------------------------- #
+    def quiet(self):
+        """In a call or Do not disturb: no sounds, bubbles, slimes or rowdy moves."""
+        return self.in_meeting or self.dnd.get()
+
+    def update_quiet(self):
+        was, now = self.was_quiet, self.quiet()
+        self.was_quiet = now
+        if now and not was:
+            for m in self.monsters:
+                if not m.dead:                     # poof away, no kill credit
+                    m.dead = True
+                    m.burst(6)
+            if self.bubble:
+                self.bubble.destroy()
+                self.bubble = None
+            if self.state in ("chase", "hunt", "attack", "guard", "dodge"):
+                self.enter_idle()
+        elif was and not now:
+            if self.state in ("idle", "walk"):
+                self.start_jump(0)                 # small happy hop
+            self.say("Meeting over!")
+
     def tick(self):
         now = time.perf_counter()
         dt = min(now - self.last_time, 0.1)
@@ -1944,6 +2026,8 @@ class DesktopPet:
         if now >= self.next_fullscreen_check:
             self.next_fullscreen_check = now + 1.0
             self.set_hidden(self.v["hide_fullscreen"].get() and fullscreen_app_active())
+            self.in_meeting = self.v["meeting_mode"].get() and call_active()
+            self.update_quiet()
             self.platforms = visible_windows() if self.v["window_walk"].get() else []
             if not self.hidden:
                 self.check_achievements()

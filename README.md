@@ -39,6 +39,10 @@ hunts down slimes that drop in from time to time.
   petting...), generated in code with no audio files. Low/Medium/High volume or off
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it
+- Meeting mode: while your microphone or webcam is in use (a call), or while
+  "Do not disturb" is ticked in the right-click menu, it goes quiet: no sounds,
+  no bubbles, slimes poof away and none appear, and it just strolls or naps.
+  It does a little hop when the meeting is over
 - Pixel-art **Settings** window for everything: character, size, nap timer,
   activity, window walking, speech bubbles, break reminder, spawn rate, max
   slimes, pet HP, start with Windows and more
@@ -71,7 +75,7 @@ right away.
 | Pet | Character (with live preview), import or open the characters folder, size, nap when you're away, activity, walk on windows, speech bubbles, sound effects and volume, break reminder |
 | Monsters | Monsters on/off, spawn rate, max at once, spawn one now, summon King Slime, slimes fight back, pet HP, slimes defeated (with reset), King Slimes defeated, level and XP |
 | Trophies | Every achievement (unlocked ones in gold), best combo and times petted |
-| System | Start with Windows, hide in fullscreen apps, reset all settings (keeps your character and all progress: kills, level, trophies) |
+| System | Start with Windows, hide in fullscreen apps, quiet during calls, reset all settings (keeps your character and all progress: kills, level, trophies) |
 
 ## Credits
 The Settings window uses the [Silkscreen](https://github.com/googlefonts/silkscreen)

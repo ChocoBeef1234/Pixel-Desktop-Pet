@@ -273,6 +273,7 @@ class SettingsWindow(tk.Toplevel):
         self.row(p, "Start with Windows", self.toggle(p, self.pet.startup_on,
                                                       after=self.pet.toggle_startup))
         self.row(p, "Hide in fullscreen apps", self.toggle(p, self.pet.v["hide_fullscreen"]))
+        self.row(p, "Quiet during calls", self.toggle(p, self.pet.v["meeting_mode"]))
         self.row(p, "Sound effects", self.toggle(p, self.pet.v["sound"]))
         self.row(p, "Volume", self.choice_bar(
             p, self.pet.v["volume"], [(a, a) for a in ("Low", "Medium", "High")]))
