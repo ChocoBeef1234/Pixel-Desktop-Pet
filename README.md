@@ -17,6 +17,9 @@ rolls, naps, and hunts down slimes that drop in from time to time.
 - Slimes fight back: they lunge at your character, which takes a hit or rolls
   out of the way. Run out of HP and it faints, then gets back up a bit later.
   Turn this off with **Slimes fight back** in the right-click menu.
+- Walks on your windows: now and then it leaps onto the top edge of an open
+  window, rides along when you move it, and drops down when you close or
+  minimize it (or when it walks off the edge). Toggle with **Walk on windows**.
 - Falls asleep when you're away from the computer, wakes when you return
 - Gets out of the way: hides and pauses while a game, video or slideshow is
   fullscreen, and comes back when you leave it

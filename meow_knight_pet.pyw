@@ -9,6 +9,7 @@ A little character that lives on top of your taskbar.
   - Drag the character: pick it up; let go to drop / toss it
   - Right-click the character: menu (character, jump, nap, monsters, size, quit)
   - Falls asleep when you stop using the computer for a while
+  - Hops onto and walks along the tops of your open windows
 
 Characters live in the "characters" folder. See CHARACTERS.md to add your own.
 Double-click this .pyw file to run without a console window.
@@ -65,7 +66,7 @@ ACTIVITY = {"Calm": 1.8, "Normal": 1.0, "Playful": 0.5}  # idle-time multiplier
 DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
             "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
-            "xp": 0}
+            "xp": 0, "window_walk": True}
 RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
           "xp": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
@@ -100,6 +101,8 @@ DODGE_CHANCE = 0.35      # chance to roll away from an incoming lunge
 LUNGE_CHANCE = 0.8       # chance a nearby slime's hop is an attack
 GUARD_S = (0.5, 1.1)     # pet's pause between sword swings (gives slimes an opening)
 LUNGE_RANGE = 70         # in movement units (* u)
+GRAVITY = 2200           # px/s^2 for the falling pet
+TOP_MARGIN = 40          # window tops closer than this to the screen top aren't platforms
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -128,6 +131,71 @@ def work_area():
     r = _RECT()
     user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0)  # SPI_GETWORKAREA
     return r.left, r.top, r.right, r.bottom
+
+
+_WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+
+def window_rect(hwnd):
+    """Visible frame (l, t, r, b) of a normal app window, or None if it is hidden,
+    minimized, cloaked (other virtual desktop), untitled, a tool/overlay window or tiny."""
+    h = ctypes.c_void_p(hwnd)
+    if not user32.IsWindowVisible(h) or user32.IsIconic(h) or \
+            not user32.GetWindowTextLengthW(h):
+        return None
+    if user32.GetWindowLongW(h, -20) & 0xA0:     # WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT
+        return None
+    dwm = ctypes.windll.dwmapi
+    cloaked = ctypes.c_int()
+    if dwm.DwmGetWindowAttribute(h, 14, ctypes.byref(cloaked), 4) == 0 and cloaked.value:
+        return None
+    r = _RECT()          # DWMWA_EXTENDED_FRAME_BOUNDS skips the invisible resize border
+    if dwm.DwmGetWindowAttribute(h, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0 and \
+            not user32.GetWindowRect(h, ctypes.byref(r)):
+        return None
+    if r.right - r.left < 120 or r.bottom - r.top < 60:
+        return None
+    return r.left, r.top, r.right, r.bottom
+
+
+def visible_windows():
+    """[(hwnd, l, t, r, b)] of other apps' windows, front to back (Z order)."""
+    out, me = [], os.getpid()
+
+    def each(hwnd, _):
+        pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+        rect = pid.value != me and window_rect(hwnd)
+        if rect:
+            out.append((hwnd,) + rect)
+        return True
+
+    user32.EnumWindows(_WNDENUMPROC(each), 0)
+    return out
+
+
+def landing_surface(wins, x, y0, y1, skip=None, top_min=-math.inf, top_max=math.inf):
+    """Highest window top that feet moving from y0 down to y1 at x cross, and that no
+    window in front covers there. wins is front to back. Returns (hwnd, top) or None."""
+    best = None
+    for i, (h, l, t, r, _b) in enumerate(wins):
+        if h == skip or not (l <= x <= r and y0 <= t <= y1 and top_min < t < top_max):
+            continue
+        if any(l2 <= x <= r2 and t2 < t <= b2 for _, l2, t2, r2, b2 in wins[:i]):
+            continue                                  # hidden behind a window in front
+        if best is None or t < best[1]:
+            best = (h, t)
+    return best
+
+
+_W = [(1, 0, 100, 200, 300), (2, 150, 50, 400, 500), (3, 0, 400, 400, 600)]
+assert landing_surface(_W, 50, 90, 110) == (1, 100)
+assert landing_surface(_W, 180, 40, 110) == (2, 50)      # both crossed: higher wins
+assert landing_surface(_W, 300, 0, 450) == (2, 50)
+assert landing_surface(_W, 300, 60, 450) is None         # 3's top is behind 2
+assert landing_surface(_W, 100, 350, 450) == (3, 400)
+assert landing_surface(_W, 50, 90, 110, skip=1) is None
+assert landing_surface(_W, 50, 90, 110, top_min=100) is None
 
 
 class _LASTINPUTINFO(ctypes.Structure):
@@ -567,7 +635,7 @@ class Slime:
         else:
             self.hop_timer -= dt
             if self.hop_timer <= 0:
-                near = abs(self.pet.x - self.x) < LUNGE_RANGE * u
+                near = abs(self.pet.x - self.x) < LUNGE_RANGE * u and not self.pet.perch
                 self.lunge_planned = (self.pet.fight_back.get() and near
                                       and random.random() < LUNGE_CHANCE)
                 self.crouch = 0.32 if self.lunge_planned else 0.18  # longer wind-up = tell
@@ -645,6 +713,11 @@ class DesktopPet:
         self.ground = bottom
         self.x = random.uniform(left + 150, right - 150)
         self.feet_y = float(bottom)
+        self.floor = float(bottom)   # y of the surface the pet stands on
+        self.perch = None            # hwnd of the window it stands on, None = taskbar
+        self.perch_left = 0
+        self.drop_from = None        # window it just hopped off (don't land on it again)
+        self.platforms = []
         self.facing = random.choice((-1, 1))
         self.vx = self.vy = 0.0
 
@@ -843,6 +916,7 @@ class DesktopPet:
         self.menu.add_command(label="Spawn a monster", command=self.spawn_monster)
         self.menu.add_checkbutton(label="Monsters appear", variable=self.v["monsters"])
         self.menu.add_checkbutton(label="Slimes fight back", variable=self.v["fight_back"])
+        self.menu.add_checkbutton(label="Walk on windows", variable=self.v["window_walk"])
         size = tk.Menu(self.menu, tearoff=0)
         for label, _ in SIZES:
             size.add_radiobutton(label=label, variable=self.v["size"], value=label)
@@ -1017,7 +1091,7 @@ class DesktopPet:
 
     def faint(self):
         self.vx = 0.0
-        self.feet_y = self.ground
+        self.feet_y = self.floor
         self.set_state("fainted")
         self.play("sleep", loop=self.char.sleep_loops)
         self.faint_until = time.monotonic() + random.uniform(*FAINT_S)
@@ -1089,6 +1163,8 @@ class DesktopPet:
         if a["pos"] < self.char.anims[a["name"]].get("hit_frame", 0) and not a["done"]:
             return
         self.hit_done = True
+        if self.perch:
+            return              # up on a window: the slimes are far below
         for m in self.live_monsters():
             if m.attacking and m.feet_y < self.ground - 8 * self.u:
                 continue        # sword passes under a slime that's high mid-lunge
@@ -1106,7 +1182,7 @@ class DesktopPet:
         self.set_state("idle")
         self.play("idle", loop=True)
         self.timer = random.uniform(min_s, max_s) * ACTIVITY[self.v["activity"].get()]
-        self.feet_y = self.ground
+        self.feet_y = self.floor
         self.vx = 0.0
         self.canvas.itemconfig(self.z_id, text="")
 
@@ -1118,6 +1194,9 @@ class DesktopPet:
         left, _, right, _ = work_area()
         actions = [("walk", 45), ("idle", 22), ("jump", 10), ("dodge", 8),
                    ("attack", 12), ("nap", 3)]
+        spot = self.v["window_walk"].get() and self.climb_target()
+        if spot:
+            actions.append(("climb", 5))
         pick = random.choices([a for a, _ in actions],
                               weights=[w for _, w in actions])[0]
         if pick == "walk":
@@ -1141,6 +1220,8 @@ class DesktopPet:
             self.start_attack()
         elif pick == "nap":
             self.start_nap(random.uniform(20, 45))
+        elif pick == "climb":
+            self.climb(*spot)
         else:
             if random.random() < 0.3:
                 self.facing *= -1
@@ -1151,6 +1232,60 @@ class DesktopPet:
         self.play("jump")
         self.vx = direction * 70 * self.u
 
+    def drop(self, vx=0.0, vy=0.0):
+        """Leave the current surface and fall (or hop, with vy < 0)."""
+        self.drop_from, self.perch = self.perch, None
+        self.floor = self.ground
+        if self.state == "fainted":
+            # shortcut: a knocked-out pet snaps to the taskbar; add a limp tumble if wanted
+            self.feet_y = self.ground
+            return
+        self.vx, self.vy = vx, vy
+        self.set_state("fall")
+        self.play("jump", seq=[self.char.fall_frame])
+
+    def climb_target(self):
+        """(x, top) of a window top within jumping reach, or None."""
+        top_min = work_area()[1] + TOP_MARGIN
+        edge = self.half_w * 2
+        spots = []
+        for h, l, t, r, _b in self.platforms:
+            x = min(max(self.x, l + edge), r - edge)
+            if h != self.perch and l + edge < r - edge and abs(x - self.x) < 400 and \
+                    top_min < t < self.floor - 25 * self.u and self.floor - t < 200 * self.u \
+                    and landing_surface(self.platforms, x, t, t) == (h, t):
+                spots.append((x, t))
+        return random.choice(spots) if spots else None
+
+    def climb(self, x, top):
+        """Leap so as to come down just onto the window top at (x, top)."""
+        over = 12 * self.u                       # peak a little above the edge
+        vy = math.sqrt(2 * GRAVITY * (self.floor - top + over))
+        flight = (vy + math.sqrt(2 * GRAVITY * over)) / GRAVITY
+        dx = x - self.x
+        self.facing = 1 if dx >= 0 else -1
+        self.drop(dx * 0.8 / (1 - math.exp(-0.8 * flight)), -vy)   # undo the air drag
+
+    def track_perch(self):
+        """Ride along with the window the pet stands on; fall when it moves away,
+        closes, minimizes or the pet steps off its edge."""
+        if self.perch is None:
+            self.floor = self.ground
+            return
+        if self.state in ("held", "fall"):
+            self.perch = None
+            return
+        r = self.v["window_walk"].get() and window_rect(self.perch)
+        if r:
+            if self.perch_left is not None:
+                self.x += r[0] - self.perch_left
+            self.feet_y += r[1] - self.floor
+            self.perch_left, self.floor = r[0], r[1]
+            if r[0] <= self.x <= r[2] and work_area()[1] + TOP_MARGIN < r[1] < self.ground:
+                return  # shortcut: a window moved in front of the perch is ignored
+        walking = self.state in ("walk", "hunt", "dodge")
+        self.drop(self.facing * 28 * self.u if walking else 0.0)
+
     def start_attack(self):
         self.set_state("attack")
         self.play(random.choice(self.char.attacks))
@@ -1159,7 +1294,7 @@ class DesktopPet:
     def start_nap(self, seconds=None):
         if seconds is None:          # user went away: a proper rest heals fully
             self.hp = self.max_hp()
-        self.feet_y = self.ground
+        self.feet_y = self.floor
         self.set_state("sleep")
         self.play("sleep", loop=self.char.sleep_loops)
         self.nap_until = (time.monotonic() + seconds) if seconds else None
@@ -1187,6 +1322,7 @@ class DesktopPet:
             if abs(e.x_root - self.press[0]) + abs(e.y_root - self.press[1]) < 6:
                 return
             self.dragging = True
+            self.perch = None
             self.canvas.itemconfig(self.z_id, text="")
             self.set_state("held")
             self.play("hurt")
@@ -1231,6 +1367,7 @@ class DesktopPet:
         if now >= self.next_fullscreen_check:
             self.next_fullscreen_check = now + 1.0
             self.set_hidden(self.v["hide_fullscreen"].get() and fullscreen_app_active())
+            self.platforms = visible_windows() if self.v["window_walk"].get() else []
             if kernel32.WaitForSingleObject(ctypes.c_void_p(self.settings_event), 0) == 0:
                 self.open_settings()       # someone opened the app again
         try:
@@ -1251,6 +1388,7 @@ class DesktopPet:
         self.state_t += dt
         self.advance(dt)
         self.update_monsters(dt)
+        self.track_perch()
         u = self.u
         st = self.state
 
@@ -1292,6 +1430,9 @@ class DesktopPet:
             m = self.nearest_monster()
             if m is None:
                 self.enter_idle(1.0, 3.0)
+            elif self.perch:                         # hop down to the slimes first
+                self.facing = 1 if m.x > self.x else -1
+                self.drop(self.facing * 60 * u, -50 * u)
             else:
                 dx = m.x - self.x
                 if dx:
@@ -1308,10 +1449,10 @@ class DesktopPet:
             air_len = max(0.05, sum(ms[a:b + 1]) / 1000.0)
             p = (self.state_t - air_start) / air_len
             if 0 <= p <= 1:
-                self.feet_y = self.ground - 4 * 22 * u * p * (1 - p)
+                self.feet_y = self.floor - 4 * 22 * u * p * (1 - p)
                 self.x += self.vx * dt
             else:
-                self.feet_y = self.ground
+                self.feet_y = self.floor
             if self.anim["done"]:
                 self.enter_idle()
 
@@ -1343,15 +1484,24 @@ class DesktopPet:
                     self.enter_hunt()
 
         elif st == "fall":
-            self.vy += 2200 * dt
+            self.vy += GRAVITY * dt
             self.vx *= (1 - 0.8 * dt)
             self.x += self.vx * dt
+            prev = self.feet_y
             self.feet_y += self.vy * dt
             if self.vx:
                 self.facing = 1 if self.vx > 0 else -1
-            if self.feet_y >= self.ground:
-                self.feet_y = self.ground
-                self.toss_impact(math.hypot(self.vx, self.vy))
+            spot = landing_surface(self.platforms, self.x, prev, self.feet_y, self.drop_from,
+                                   work_area()[1] + TOP_MARGIN, self.ground)
+            if spot or self.feet_y >= self.ground:
+                if spot:
+                    self.perch, self.floor = spot
+                    self.perch_left = None       # track_perch reads the live position
+                else:
+                    self.floor = self.ground
+                    self.toss_impact(math.hypot(self.vx, self.vy))
+                self.feet_y = self.floor
+                self.drop_from = None
                 self.vx = self.vy = 0
                 self.set_state("land")
                 n = len(self.frames["jump"])
