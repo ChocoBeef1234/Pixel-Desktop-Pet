@@ -227,6 +227,10 @@ class SettingsWindow(tk.Toplevel):
                  width=6, anchor="e").pack(side="left", padx=(0, 8))
         self.button(kills, "Reset", self.reset_kills).pack(side="left")
         self.row(p, "Slimes defeated", kills)
+        level = tk.StringVar(value=self.pet.level_label())
+        self.watch(v["xp"], lambda *_: level.set(self.pet.level_label()))
+        self.row(p, "Level", tk.Label(p, textvariable=level, font=self.font, bg=PANEL,
+                                      fg=ON_TEXT))
 
     def page_system(self, p):
         self.row(p, "Start with Windows", self.toggle(p, self.pet.startup_on,
@@ -293,7 +297,7 @@ class SettingsWindow(tk.Toplevel):
     def reset_all(self):
         if messagebox.askyesno("Reset all settings",
                                "Put every setting back to its default?\n\n"
-                               "Your character and slime count stay.", parent=self):
+                               "Your character, slime count and level stay.", parent=self):
             self.pet.reset_settings()
 
     def close(self):

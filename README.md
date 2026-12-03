@@ -12,6 +12,8 @@ rolls, naps, and hunts down slimes that drop in from time to time.
 - Throw the character at slimes: a hard landing next to one deals damage
 - Big slimes split into two small slimes when they're down to half health
 - Floating damage numbers on every hit and a "+1" on every kill
+- Levels up from slime kills: quick kills chain into combos for bonus XP, and
+  every level-up heals it fully. Higher levels add max HP and sword damage
 - Slimes fight back: they lunge at your character, which takes a hit or rolls
   out of the way. Run out of HP and it faints, then gets back up a bit later.
   Turn this off with **Slimes fight back** in the right-click menu.
@@ -21,7 +23,7 @@ rolls, naps, and hunts down slimes that drop in from time to time.
 - Pixel-art **Settings** window for everything: character, size, nap timer,
   activity, spawn rate, max slimes, pet HP, start with Windows and more
 - Right-click menu for quick actions: settings, jump, nap, spawn monster, quit
-- Remembers all your settings and total slimes defeated
+- Remembers all your settings, total slimes defeated and its level
 - Only one pet runs at a time; if something goes wrong, details go to `error.log`
 
 ## Requirements
@@ -75,7 +77,8 @@ The pet comes with **Slime Buddy**, but any sprite set can be the pet.
    - Transparent background (PNG, GIF or WebP)
    - Drawn facing right, or set `"facing": "left"` in `character.json`
    - Each file is a strip of frames, an animated GIF, or a folder of numbered frames.
-     Square frames, or frames separated by transparent gaps, are sliced automatically.
+     Strips of square frames, frames separated by transparent gaps, and grid sheets
+     (rows × columns of frames) are sliced automatically.
 
 3. **Import it:** right-click the pet → **Character → Import character folder...**
    and pick your folder. The pet shows which animations it found and switches to

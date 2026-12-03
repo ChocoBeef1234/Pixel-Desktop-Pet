@@ -64,10 +64,33 @@ ACTIVITY = {"Calm": 1.8, "Normal": 1.0, "Playful": 0.5}  # idle-time multiplier
 # Everything the Settings window can change (saved in settings.json).
 DEFAULTS = {"character": DEFAULT_CHARACTER, "size": "Medium", "monsters": True,
             "fight_back": True, "kills": 0, "spawn_rate": "Normal", "max_monsters": 3,
-            "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True}
-RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9)}
+            "pet_hp": 5, "nap_after_min": 3, "activity": "Normal", "hide_fullscreen": True,
+            "xp": 0}
+RANGES = {"max_monsters": (1, 6), "pet_hp": (3, 10), "kills": (0, 10 ** 9),
+          "xp": (0, 10 ** 9)}
 CHOICES = {"size": [s for s, _ in SIZES], "spawn_rate": list(SPAWN_RATES),
            "nap_after_min": list(NAP_CHOICES), "activity": list(ACTIVITY)}
+
+# Leveling: XP from kills, quick kills chain into combos for bonus XP
+COMBO_S = 3.0            # a kill within this long of the last one extends the combo
+LEVEL_CAP = 99
+
+
+def xp_for_level(n):
+    """Total XP needed to reach level n (1 -> 0, 2 -> 10, 3 -> 30, 4 -> 60...)."""
+    return 5 * n * (n - 1)
+
+
+def level_from_xp(xp):
+    n = 1
+    while n < LEVEL_CAP and xp >= xp_for_level(n + 1):
+        n += 1
+    return n
+
+
+assert [level_from_xp(x) for x in (0, 9, 10, 29, 30, 60)] == [1, 1, 2, 2, 3, 4]
+assert level_from_xp(10 ** 9) == LEVEL_CAP
+
 
 # Slimes fighting back
 INVULN_S = 1.0           # safe time after taking a hit
@@ -642,6 +665,8 @@ class DesktopPet:
         self.popups = []
         self.hit_done = True
         self.spawn_timer = random.uniform(*FIRST_SPAWN_S)
+        self.combo = 0
+        self.last_kill = -COMBO_S
         self.startup_on = tk.BooleanVar(value=startup_enabled())
         if self.startup_on.get():
             self.toggle_startup()      # refresh the path in case the folder moved
@@ -656,6 +681,8 @@ class DesktopPet:
         self.v["size"].trace_add("write", lambda *_: self.build_frames())
         self.v["kills"].trace_add("write", lambda *_: self.menu.entryconfig(
             self.kills_index, label="Slimes defeated: %d" % self.v["kills"].get()))
+        self.v["xp"].trace_add("write", lambda *_: self.menu.entryconfig(
+            self.level_index, label=self.level_label()))
 
         self.canvas.bind("<ButtonPress-1>", self.on_press)
         self.canvas.bind("<B1-Motion>", self.on_drag)
@@ -753,13 +780,19 @@ class DesktopPet:
         except Exception:
             pass
 
+    def level(self):
+        return level_from_xp(self.v["xp"].get())
+
     def max_hp(self):
-        return self.v["pet_hp"].get()
+        return self.v["pet_hp"].get() + (self.level() - 1) // 3   # +1 HP every 3 levels
+
+    def sword_damage(self):
+        return 1 + (self.level() - 1) // 5
 
     def reset_settings(self):
-        """Back to defaults; keeps the chosen character and the kill count."""
+        """Back to defaults; keeps the chosen character, kill count and XP."""
         for k, d in DEFAULTS.items():
-            if k not in ("character", "kills"):
+            if k not in ("character", "kills", "xp"):
                 self.v[k].set(d)
 
     def open_settings(self):
@@ -800,6 +833,8 @@ class DesktopPet:
         self.menu.add_command(label="Slimes defeated: %d" % self.v["kills"].get(),
                               state="disabled")
         self.kills_index = self.menu.index("end")
+        self.menu.add_command(label=self.level_label(), state="disabled")
+        self.level_index = self.menu.index("end")
         self.menu.add_separator()
         self.char_menu = tk.Menu(self.menu, tearoff=0, postcommand=self.fill_char_menu)
         self.menu.add_cascade(label="Character", menu=self.char_menu)
@@ -816,6 +851,13 @@ class DesktopPet:
                                   command=self.toggle_startup)
         self.menu.add_separator()
         self.menu.add_command(label="Goodbye", command=self.root.destroy)
+
+    def level_label(self):
+        lv, xp = self.level(), self.v["xp"].get()
+        if lv >= LEVEL_CAP:
+            return "Level %d (max)" % lv
+        return "Level %d  (%d/%d XP)" % (lv, xp - xp_for_level(lv),
+                                         xp_for_level(lv + 1) - xp_for_level(lv))
 
     def characters(self):
         """[(folder key, display name)] for menus and the Settings window."""
@@ -1003,6 +1045,23 @@ class DesktopPet:
 
     def on_monster_killed(self):
         self.v["kills"].set(self.v["kills"].get() + 1)   # traces update menu + save
+        now = time.monotonic()
+        self.combo = self.combo + 1 if now - self.last_kill <= COMBO_S else 1
+        self.last_kill = now
+        head = self.feet_y - self.idle_h - 14 * self.u
+        if self.combo >= 2:
+            self.popup(self.x, head, "COMBO x%d" % self.combo, "#ffd84a",
+                       size=min(1.6, 0.9 + 0.1 * self.combo), rise=36)
+        self.gain_xp(min(self.combo, 5))
+
+    def gain_xp(self, amount):
+        before = self.level()
+        self.v["xp"].set(min(RANGES["xp"][1], self.v["xp"].get() + amount))
+        if self.level() > before:
+            self.hp = self.max_hp()                       # level up heals fully
+            self.hp_show_until = time.monotonic() + 3
+            self.popup(self.x, self.feet_y - self.idle_h - 22 * self.u,
+                       "LEVEL %d!" % self.level(), "#ffd84a", size=1.4, rise=50)
 
     def update_monsters(self, dt):
         if self.monsters_on.get() and user_idle_seconds() < AWAY_S:
@@ -1035,7 +1094,8 @@ class DesktopPet:
                 continue        # sword passes under a slime that's high mid-lunge
             dx = m.x - self.x
             if abs(dx) - m.half_w <= self.reach() and dx * self.facing >= -m.half_w:
-                m.hit(self.facing)
+                dmg = self.sword_damage()
+                m.hit(self.facing, dmg, color="#ffffff" if dmg == 1 else "#ffd84a")
 
     # ---- states ---------------------------------------------------------- #
     def set_state(self, st):
