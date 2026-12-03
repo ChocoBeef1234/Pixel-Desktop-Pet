@@ -74,6 +74,11 @@ Key ideas that span files:
 - **Leveling**: XP lives in the `xp` setting. `level_from_xp()` derives the level, which adds
   max HP (`max_hp()`) and sword damage (`sword_damage()`). Kills within `COMBO_S` chain
   combos for bonus XP.
+- **Achievements**: `ACHIEVEMENTS` holds (id, title, how, test). `check_achievements()`
+  runs the tests on the once-a-second check; event-only ones (test None) call
+  `self.unlock(id)` at the event site. Unlocked ids are a comma list in the `achievements`
+  setting, read through `parse_achievements()`. Progress keys listed in `PROGRESS` survive
+  "Reset all settings".
 - **Scaling**: `build_frames()` scales the character so its idle height matches the Size
   setting. Pixel art gets whole-number scaling. `self.u` is the movement unit (1.0 is about a
   15 px sprite), and speeds, ranges and slime sizes are multiplied by it.

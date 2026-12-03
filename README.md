@@ -20,6 +20,9 @@ hunts down slimes that drop in from time to time.
 - Floating damage numbers on every hit and a "+1" on every kill
 - Levels up from slime kills: quick kills chain into combos for bonus XP, and
   every level-up heals it fully. Higher levels add max HP and sword damage
+- 16 trophies to unlock (kill milestones, levels, combos, petting, climbing, King
+  Slimes and a few secret-ish ones). Each unlock pops up over your pet, and the
+  **Trophies** tab in Settings shows them all
 - Slimes fight back: they lunge at your character, which takes a hit or rolls
   out of the way. Run out of HP and it faints, then gets back up a bit later.
   Turn this off with **Slimes fight back** in the right-click menu.
@@ -39,9 +42,9 @@ hunts down slimes that drop in from time to time.
 - Pixel-art **Settings** window for everything: character, size, nap timer,
   activity, window walking, speech bubbles, break reminder, spawn rate, max
   slimes, pet HP, start with Windows and more
-- Right-click menu for quick actions: settings, slimes defeated and level, jump,
+- Right-click menu for quick actions: settings, slimes defeated, level, trophies, jump,
   nap, spawn monster, summon King Slime, quick toggles, quit
-- Remembers all your settings, total slimes and King Slimes defeated and its level
+- Remembers all your settings and progress: slimes and King Slimes defeated, level, trophies
 - Only one pet runs at a time; if something goes wrong, details go to `error.log`
 
 ## Requirements
